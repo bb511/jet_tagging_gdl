@@ -1,5 +1,5 @@
 #!/bin/bash
-# Replace data/ logs/ outputs/ results/ with symlinks to the locations named in
+# Replace data/ logs/ results/ with symlinks to the locations named in
 # .env, for keeping them on a scratch filesystem. Run scripts/setup.sh first and
 # edit RES_DIR (or the individual *_DIR variables) there. Run this before the
 # first training: the checkpoint manifests under logs/ carry absolute paths, so
@@ -60,7 +60,6 @@ create_and_link_dir() {
 
 create_and_link_dir data    "${DATA_DIR:-$RES_DIR/data}"
 create_and_link_dir logs    "${LOG_DIR:-$RES_DIR/logs}"
-create_and_link_dir outputs "${OUTPUT_DIR:-$RES_DIR/outputs}"
 create_and_link_dir results "${RESULTS_DIR:-$RES_DIR/results}"
 
 echo "Done."

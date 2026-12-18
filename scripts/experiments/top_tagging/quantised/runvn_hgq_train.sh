@@ -8,15 +8,15 @@
 # (its blocks 31, 32, 52 and 53). Blocks 1 and 2 train them in float, blocks
 # 3 and 4 fine-tune each quantisation-aware from its float run, which must
 # finish first.
-# Each design is the best trial with head [32] and 32 scalar channels, D2's
-# latency class, of a cheap search of runvn_cheap_search.sh: without the
-# offset (cheap_h32, trial 96 of top_tagging_vn_cheap_nconst100_augmentation_none,
-# val/acc_best 0.9298) and with the leader's eta and phi from the jet's axis
-# as two more scalars (cheap_axis_h32, trial 0 of
-# top_tagging_vn_cheap_axis_nconst100_augmentation_none, val/acc_best 0.9294,
-# the hls4ml N = 150 design that the study enqueued first and no later trial
-# of the class beat). The axis is that of the kept constituents, the whole jet
-# for all but 0.5 % of the jets, since the cache holds no other.
+# Each design is the best trial with head [32] and 32 scalar channels, the
+# latency class of the hls4ml designs, of a one-block search of
+# runvn_cheap_search.sh: without the offset (cheap_h32, trial 96 of
+# top_tagging_vn_cheap_nconst100_augmentation_none) and with the leader's eta
+# and phi from the jet's axis as two more scalars (cheap_axis_h32, trial 0 of
+# top_tagging_vn_cheap_axis_nconst100_augmentation_none, the enqueued hls4ml
+# N = 150 design, which no later trial of the class beat). The axis is that of
+# the kept constituents, the whole jet for all but 0.5 % of the jets, since the
+# cache holds no other.
 # Blocks 3 and 4 follow the recipe of the published JEDI-linear
 # (arXiv:2508.15468) at a peak learning rate of 1e-3, the one deviation, at
 # which the hls4ml designs do not collapse: 7000 epochs at batches of 2790,
@@ -24,6 +24,9 @@
 # 2e-08 to 3e-06, folded normalisations, truncating data lanes and a
 # checkpoint every epoch. The design without the offset reads the trigger's
 # fixed words, the one with it HGQ2-trained words.
+# Every fine-tuning collapsed by epoch 300 and was stopped before its 7000
+# epochs, between epochs 2029 and 6592: the picks come from the epochs before
+# the collapse.
 # Hand-written: vn_hgq has no study, so
 # scripts/experiments/make_train_catalogues.py neither writes nor regenerates
 # this file. Fold i of blocks 3 and 4 starts from fold i of its float run, named

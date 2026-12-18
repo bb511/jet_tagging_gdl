@@ -16,7 +16,7 @@ data:
   features: [pt, etarel, phirel]
   batch_size: 2048
 
-# The hls4ml N = 150 optimum, trial 194 (val/acc_best 0.8227).
+# The hls4ml N = 150 optimum.
 algorithm:
   output_dim: 2
   aggregation: sum

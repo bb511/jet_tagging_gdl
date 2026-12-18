@@ -7,7 +7,7 @@
 # Feature set [pt, etarel, phirel]: studies from logs/optuna/hls4ml/pt_etarel_phirel/, runs under logs/{train,eval}/hls4ml/pt_etarel_phirel/.
 # Each block carries the best of the first 200 completed trials, by trial
 # number, of its own study under logs/optuna/hls4ml/pt_etarel_phirel/;
-# a block whose study is missing carries none and says so (transferred ablation).
+# a block without a study carries its experiment config's hyperparameters and says so.
 #
 # Every command is commented out: copy one to run it by hand, or feed the whole
 # file to scripts/experiments/submit_eval.sh, which runs them under nohup.

@@ -75,8 +75,8 @@ JET_LEVEL = tuple(
 CPU_ROWS = ("jet_level_bdt_all53", "jet_level_bdt_noeta52")
 # Trained in the baseline regime alone: the embedded rows and the jet-level rows.
 BASELINE_ONLY = (*EMBEDDED, *JET_LEVEL)
-# Trained quantisation-aware from a float row's checkpoint, outside MODELS: no study,
-# hand-written catalogues, and an algorithm that needs the optional hgq dependencies.
+# Trained quantisation-aware, outside MODELS: no study, hand-written catalogues, and an
+# algorithm that needs the optional hgq dependencies.
 QUANTISED = ("vn_hgq", "jedi_linear_hgq")
 NCONSTITUENTS = (16, 50, 150)
 # The record's 16 constituent columns, in its own order.
@@ -90,9 +90,10 @@ PT_ETAREL_PHIREL = ["pt", "etarel", "phirel"]
 # The rows whose required_features are not the four-momentum.
 READS = {"vn": PT_ETA_PHI, **dict.fromkeys(MOMENT_ROWS, PT_ETAREL_PHIREL)}
 # The jet-level columns of the synthetic shards, 53 as in the record: the constant
-# j_ptfrac, which has no spread to divide by, the jet rapidity and fillers.
+# j_ptfrac, which has no spread to divide by, the jet pseudorapidity and fillers.
 JET_LEVEL_COLUMNS = ["j_ptfrac", "j_pt", "j_eta", *(f"j_obs{i}" for i in range(50))]
-# Jets per split of the synthetic shards; the test split ends in a partial batch of 16.
+# Jets per split of the synthetic shards; at batches of 16 the test split ends in a
+# partial batch.
 JET_LEVEL_SIZES = {"train": 120, "validation": 40, "test": 50}
 # In GeV. A massless constituent puts m^2 = E^2 - |p|^2 at the float32 rounding of E^2,
 # and the boost tests would then measure the arithmetic rather than the transform.
@@ -239,10 +240,10 @@ def with_random_gates(module: torch.nn.Module) -> torch.nn.Module:
 
 
 def _with_large_coordinate_steps(module: torch.nn.Module) -> torch.nn.Module:
-    # A fresh LorentzNet gate is near zero and so is every coordinate step, which is how
-    # the reference's per-component clamp went unnoticed: it breaks the equivariance
-    # only once a gate exceeds it, as every trained gate did. At c_weight 1e-3 a 100 GeV
-    # step moves nothing either; at 1 it is a momentum.
+    # A fresh LorentzNet gate is near zero, and so is every coordinate step: a
+    # per-component clamp of the steps, as in the reference, would never act, and the
+    # equivariance it breaks would go untested. At c_weight 1e-3 a 100 GeV step moves
+    # nothing either; at 1 it is a momentum.
     with torch.no_grad():
         for block in module.net.blocks:
             if block.phi_x is not None:

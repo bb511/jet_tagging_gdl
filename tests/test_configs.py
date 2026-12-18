@@ -42,13 +42,13 @@ TOP_EXPERIMENTS = sorted(path.stem for path in TOP_EXPERIMENT_DIR.glob("*.yaml")
 TOP_SEARCH_DIR = ROOT / "configs" / "hparams_search" / "top_tagging"
 TOP_SEARCHES = sorted(path.stem for path in TOP_SEARCH_DIR.glob("*.yaml"))
 SEARCHES = sorted(path.stem for path in SEARCH_DIR.glob("*.yaml"))
-# The searches of the cheap vector neurons with and without the full jet's axis, which
-# belong to no row.
+# The searches of the one-block vector neurons without gate or stream, without and with
+# the full jet's axis, which belong to no row.
 CHEAP_SEARCHES = ("vn_cheap_optuna", "vn_cheap_axis_optuna")
 # Digests of each experiment's state-dict layout at N = 16, 50 and 150 (the jet-level
 # rows at 150 alone): the keys in order with their shapes and dtypes, then the Keras
-# weights of the quantised rows, those of vn_hgq from the K1 golden of commit 50d78b93.
-# The checkpoints of the finals hold these layouts, and eval.py loads them strictly.
+# weights of the quantised rows. The trained checkpoints hold these layouts, and eval.py
+# loads them strictly.
 LAYOUTS = {
     "deepsets": "9294bcdce881 181f7342cf6e 181f7342cf6e",
     "mlp": "3d445a0a0618 78bf9b67580c 8a92848f3053",
@@ -128,7 +128,7 @@ COPIES = [
         "algorithm/vn",
         "algorithm/vn_hgq",
         "_target_ name units optimizer scheduler quantisation beta beta_schedule "
-        "init_from calibration_jets floatx jax_platform jax_devices",
+        "init_from calibration_jets floatx jax_platform jax_devices pairs",
     ),
     (
         "algorithm/jedi_linear",
@@ -171,9 +171,10 @@ COPIES = [
     ("search/vn_cheap", "search/vn_cheap_axis", "study_name"),
 ]
 # (trainer.precision, extras.matmul_precision) of each row's experiments, None where the
-# trainer's own stays. fp32 for the embedded rows, whose invariants overflow fp16, with
-# TF32 except for vn, whose linear layers act on the vector components themselves; the
-# moment rows keep 16-mixed, their moments leaving autocast in float32 themselves.
+# trainer's own stays. fp32 for the embedded rows, each for the reason its experiment
+# config gives, with TF32 except for vn, whose linear layers act on the vector components
+# themselves; the moment rows keep 16-mixed, their moments leaving autocast in float32
+# themselves.
 ARITHMETIC = {
     **dict.fromkeys(EMBEDDED, (32, "high")),
     **dict.fromkeys(MOMENT_ROWS, (None, None)),
@@ -279,11 +280,11 @@ def test_every_experiment_builds_its_row(experiment: str, tmp_path: Path) -> Non
     elif model in QUANTISED:
         assert math.isnan(ebops) and flops > 0
     else:
-        # Every MAC the FLOP counter prices at 2 the eBOP counter prices at 8 x 8.
+        # Every MAC the FLOP counter prices at 2 the EBOP counter prices at 8 x 8.
         assert ebops >= 32 * flops > 0
     assert cfg.results_table.subdir == SUBDIRS.get(model)
     assert cfg.callbacks.invariance_metric.probe == (model not in JET_LEVEL)
-    # The quantised row's last epoch is the model: unranked, and never stopped early.
+    # The quantised rows monitor nothing: no checkpoint is ranked and no run stops early.
     assert monitors == ([None] if model in QUANTISED else ["val/acc", "val/acc"])
 
 
@@ -352,7 +353,10 @@ def test_the_top_tagging_cheap_searches_keep_the_hls4ml_space(
     search: str, tmp_path: Path
 ) -> None:
     regime = ("data.method=augmentation", "data.augmentation_scheme=none")
-    overrides = ("experiment=top_tagging/vn_100", f"hparams_search=top_tagging/{search}")
+    overrides = (
+        "experiment=top_tagging/vn_100",
+        f"hparams_search=top_tagging/{search}",
+    )
     cfg = compose_root("train.yaml", *overrides, *regime, "trainer=cpu", "logger=none")
     HydraConfig().set_config(point_into(cfg, tmp_path))
     found = OmegaConf.to_container(cfg.hydra.sweeper, resolve=True)
@@ -479,9 +483,9 @@ def test_every_top_tagging_search_holds_its_experiments_point(
     # The SCL space is the baseline one with the consistency-loss weight alone added.
     assert (weight in found["params"]) == (method == "symm_loss")
     assert {k: v for k, v in found["params"].items() if k != weight} == own
-    # The experiment's values, the optimum of one of the configurations whose optima a
-    # campaign enqueues as trial 0, lie in the space, the learning rate a factor 3 or
-    # more inside either end.
+    # The experiment's values, one of the hls4ml optima that
+    # scripts/experiments/enqueue_hls4ml_optima.py enqueues as trial 0, lie in the
+    # space, the learning rate a factor 3 or more inside either end.
     for key, spec in own.items():
         sweep = parser.parse_override(f"{key}={spec}").value()
         if isinstance(sweep, IntervalSweep):

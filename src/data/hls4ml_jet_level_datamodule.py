@@ -1,10 +1,10 @@
 """The record's jet-level observables, served as jets of one slot.
 
 Beside its constituents, every jet of the record carries 53 observables computed
-upstream from the whole jet: its p_T, rapidity, mass and multiplicity, N-subjettiness,
-energy correlation functions and groomed masses. T
-The folds of `src.data.hls4ml_datamodule.fold_indices` select the same jets for the
-networks and for these rows.
+upstream from the whole jet: its p_T, pseudorapidity, mass and multiplicity,
+N-subjettiness, energy correlation functions and groomed masses. The folds of
+`src.data.hls4ml_datamodule.fold_indices` select the same jets for the networks and for
+these rows.
 """
 
 from collections.abc import Sequence
@@ -109,8 +109,8 @@ def _loader(dataset: HLS4MLDataset, num_workers: int, pin_memory: bool) -> DataL
 class JetLevelDataModule(LightningDataModule):
     """Serve the record's jet-level observables, standardised.
 
-    Every split is standardised with the mean and the standard deviation.
-    These are derived from the training module of the data.
+    Every split and every fold is standardised with the mean and the standard deviation
+    of the record's own training split.
 
     :param revision: the record's commit, as pinned in ``configs/data/hls4ml.yaml``.
     :param shards_dir: the directory of the ``{train,validation,test}-*.parquet``
@@ -169,7 +169,7 @@ class JetLevelDataModule(LightningDataModule):
 
     @property
     def shards_directory(self) -> Path:
-        """The directory of the shards, got from the hub."""
+        """The directory of the shards: ``shards_dir``, or that of the hub snapshot."""
         if self._directory is None:
             self._directory = Path(
                 self.shards_dir or Path(record_snapshot(self.revision)) / "data"
@@ -239,8 +239,8 @@ class JetLevelDataModule(LightningDataModule):
         log.info(f"Fit: {len(train[1])} train, {len(validation[1])} val jets")
 
     def _fold(self, train: Split, validation: Split) -> tuple[Split, Split]:
-        """The training and validation halves of fold ``fold_idx`` of the pooled
-        training then validation jets."""
+        """The training and validation parts of fold ``fold_idx`` of the pooled training
+        then validation jets."""
         pool = tuple(np.concatenate(arrays) for arrays in zip(train, validation))
         train_idx, val_idx = fold_indices(
             len(pool[1]), self.n_folds, self.kfold_seed, self.fold_idx

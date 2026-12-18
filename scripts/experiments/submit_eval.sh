@@ -1,10 +1,11 @@
 #!/bin/bash
 # Run the evaluation blocks of a run*_eval.sh catalogue.
 #
-# Each block names its training's run directory, from which src/eval.py merges
-# the main run's manifest with every fold_<i>/ one; it tests every checkpoint
-# they name and appends one row to the results table. The selected blocks are
-# queued behind a single nohup, one GPU at a time.
+# Each block names a run or picks directory, whose main manifest src/eval.py
+# merges with every fold_<i>/ one, or a single manifest or checkpoint.
+# src/eval.py tests every checkpoint named and appends one row to the results
+# table. The selected blocks are queued behind a single nohup, one GPU at a
+# time.
 #
 # Usage (from the repository root):
 #   bash scripts/experiments/submit_eval.sh --list    scripts/experiments/hls4ml/px_py_pz_e/rundeepsets_eval.sh
@@ -91,8 +92,8 @@ while IFS= read -r cmd; do
     selected "$i" "$label" || continue
 
     cmd=$(place_block "$cmd" "$gpu")
-    # A missing manifest means the training has not finished, the normal state
-    # of most of a catalogue: report it and evaluate the ready blocks anyway.
+    # A missing manifest means the training has not finished: report it and
+    # queue the block all the same.
     manifest=$(field "$cmd" 'checkpoint_manifest_path')
     if [ "$dry" -eq 0 ] && ! has_manifest "$manifest"; then
         echo "warning: no manifest yet for $label ($manifest)" >&2

@@ -1,16 +1,12 @@
 """PELICAN, the permutation-equivariant Lorentz aggregator of arXiv:2307.16506.
 
 A jet is converted to the Minkowski products of its constituents. The network is a stack
-of 15 linear maps that take this set of products to another, interleaved with channel
-mixes, as described in (Maron et al., arXiv:1812.09902).
+of equivariant layers, each a learned mix of the 15 linear maps that take this array of
+products to another and commute with permutations of the constituents (Maron et al.,
+arXiv:1812.09902), interleaved with channel mixes.
 
-Shape conventions. Every jet is specified by its constituents, and every constituent is
-specified by its momentum 4-vector in GeV. The number of constituents is padded to N for
-every jet. Two 4-vector describing the beam directions are appended to each jet.
-
-Symmetry. With the beams on, the exact invariance is SO(2) about the beam axis together
-with `p_z -> -p_z`, which merely swaps two beams with the same label. However, all the
-logits are Lorentz invariant, given only the constituents as input.
+Every jet is N constituent four-momenta in GeV, zero-padded. With the beams on, two
+four-vectors along the beam axis are prepended to each jet.
 
 Batches must be de-normalised before they reach this module.
 """
@@ -51,7 +47,8 @@ def real_width(real: torch.Tensor) -> torch.Tensor:
 
 
 def chunk_widths(widths: torch.Tensor, pieces: list[torch.Tensor]) -> list[int]:
-    """The chunking partitioning, with global syncing."""
+    """Each chunk's width, that of its widest jet and at least 1, read to the host in
+    one sync."""
     return torch.stack([widths[piece].amax() for piece in pieces]).clamp(min=1).tolist()
 
 
@@ -65,11 +62,9 @@ def invert_permutation(order: torch.Tensor) -> torch.Tensor:
 class InputEmbedding(nn.Module):
     """Spread one Minkowski product over *n_embed* channels of compressed magnitude.
 
-    This embedding is used as a form of normalisation: soft constituent 4-vector dot
-    products become of comparable magnitude as hard constituent dot products. This is
-    done by applying a Box-Cox transform with a trainable parameter. The network learns
-    the best embedding during its training. The different channels then separate the
-    different momentum scales in the data.
+    A Box-Cox transform with a trainable exponent and scale per channel, which brings
+    the products of soft constituents to the magnitude of those of hard ones; the
+    channels' different exponents separate the momentum scales.
     """
 
     def __init__(self, n_embed: int) -> None:
@@ -90,11 +85,10 @@ class InputEmbedding(nn.Module):
 class LinEq2to2(nn.Module):
     """The equivariant linear map ``(B, N, N, in_dim) -> (B, N, N, out_dim)``.
 
-    Maps one 4-vector matrix to another using a mix of the 15 operations that leave this
-    matrix permutation equivariant. The matrix is made of Lorentz invariants.
-    This module is a layer in the PELICAN network. Weight slot k holds basis element k;
-    elements 0 to 9 are averages over the multiplicity and each carries a learned
-    exponent, ``alphas[:, k]``, that rescales it by ``(N / nbar) ** alpha``:
+    A learned mix of the 15 linear maps of a pair tensor that commute with permutations
+    of the constituents. Weight slot k holds basis element k; elements 0 to 9 are
+    averages over the multiplicity and each carries a learned exponent,
+    ``alphas[:, k]``, that rescales it by ``(N / nbar) ** alpha``:
 
     ====  ==========  ==================
     k     source      placed
@@ -122,8 +116,8 @@ class LinEq2to2(nn.Module):
     def __init__(self, in_dim: int, out_dim: int, nbar: float = 49.0) -> None:
         super().__init__()
         self.nbar = nbar
-        # Weight initialisation, He (Kaiming) style.
-        # This is done for stability reasons when stacking multiple layers.
+        # He (Kaiming) initialisation over the 15 basis elements, so that stacked layers
+        # keep the scale of their inputs.
         std = (2.0 / (15 * in_dim)) ** 0.5
         self.weight = nn.Parameter(torch.normal(0.0, std, (in_dim, 15, out_dim)))
         self.alphas = nn.Parameter(torch.rand(in_dim, 10))
@@ -135,9 +129,8 @@ class LinEq2to2(nn.Module):
     ) -> torch.Tensor:
         """Return the re-masked, LeakyReLU image of the pair tensor *x*.
 
-        The 10 aggregation operations are scaled by *scale*, which is a learned scale
-        through *alpha*. When *alpha=0*, the aggregation operations are means, and when
-        *alpha=1* the aggregation operations are effectively sums.
+        The ten averages are rescaled by ``(N / nbar) ** alpha``: they stay means at
+        alpha = 0 and gain the factor N / nbar at alpha = 1.
         """
         scale = (nobj / self.nbar).view(-1, 1, 1, 1) ** self.alphas
         diag, rows, cols, trace, total = pair_reductions(x, nobj)
@@ -198,9 +191,8 @@ class LinEq2to2(nn.Module):
 class LinEq2to0(nn.Module):
     """The invariant map ``(B, N, N, in_dim) -> (B, out_dim)``, two basis elements.
 
-    The total and the trace, each with its own learnable exponent. These are the only
-    two operations which are permutation equivariant. After this aggregation,
-    permutation equivariance becomes permutation invariance.
+    The total and the trace, the only permutation-invariant linear maps of a pair tensor
+    to a scalar, each with its own learned exponent.
     """
 
     def __init__(self, in_dim: int, out_dim: int, nbar: float = 49.0) -> None:
@@ -222,7 +214,7 @@ class LinEq2to0(nn.Module):
 class MaskedBatchNorm(nn.Module):
     """Batch normalisation of a ``(B, N, N, C)`` pair tensor over its real pairs.
 
-    This is such that a padded jet does not artificially have almost 0 mean.
+    The padded pairs would otherwise pull the statistics towards zero.
     """
 
     def __init__(
@@ -324,7 +316,7 @@ class PELICANClassifier(nn.Module):
 
     The logits are invariant under any permutation of the constituents and, with the
     beams off, under the full Lorentz group; with them on, under SO(2) about the beam
-    axis and the reflection of the beam axis.
+    axis and the reflection p_z -> -p_z, which swaps the two beams, whose labels agree.
 
     :param n_hidden: channels of the pair tensor between blocks.
     :param n_message: channels of the messaging MLP inside a block, 0 to drop it.

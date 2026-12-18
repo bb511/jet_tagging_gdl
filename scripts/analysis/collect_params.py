@@ -1,29 +1,27 @@
 #!/usr/bin/env python3
-"""Collect the parameter and FLOP counts of every main training run into one table.
+"""Collect the parameter count of every main training run into one table.
 
-The results tables carry the FLOPs and the eBOPs per jet but no parameter count, which
+The results tables carry the FLOPs and the EBOPs per jet but no parameter count, which
 only the training run's MLflow params hold, as ``algorithm/params/total``. A quantised
 row (``vn_hgq``, ``jedi_linear_hgq``), whose weights are Keras variables and whose torch
 count is zero, is given the count of the float network it was copied from: its
 ``algorithm/init_from`` names that network's run directory, or a ``.ckpt`` in its
 ``checkpoints/``, relative to the root, and the count is that of the run whose main
-manifest entry stands there. Its own ``algorithm/keras_params`` is not used, since
-Keras counts the quantisers' per-weight bit widths beside the weights. A quantised row
-trained from scratch, as the JEDI-linear port is, names no ``init_from``, and its count
-is ``nan``. The BDT rows have
-no network, so their count is ``nan``.
+manifest entry stands there. Its own ``algorithm/keras_params`` is not used, since Keras
+counts the quantisers' per-weight bit widths beside the weights. A quantised row trained
+from scratch, as the JEDI-linear port is, names no ``init_from``, and its count is
+``nan``, as is that of a BDT row, which has no network.
 
 Each root holds ``logs/train/hls4ml`` and ``logs/mlflow/mlruns``, as a clone of this
-repository or ``/shared/deodagiu/jet_tagging_gdl`` does. Every
-``checkpoint_manifest.json`` under ``logs/train/hls4ml`` outside a ``fold_<i>/``
-directory whose runs include the main one (``fold_idx`` null) is one row, named from its
-directory, ``[<features>/]<model>/nconst<N>/<variant>``: ``label`` is the features
-directory, ``default`` where there is none, and ``regime`` and ``augmentation_scheme``
-are read off the variant (``aug_so2`` is augmentation under SO(2), ``baseline_1block``
-the baseline). The counts come from the run the main entry names, found in the store by
-its id alone. A run the store lacks, or a manifest that names none, as those written
-before the manifests recorded the run, gives a row of ``nan`` and a warning on stderr; a
-quantised run whose float network cannot be traced gives one in ``params`` alone::
+repository does. Every ``checkpoint_manifest.json`` under ``logs/train/hls4ml`` outside
+a ``fold_<i>/`` directory whose runs include the main one (``fold_idx`` null) is one
+row, named from its directory, ``[<features>/]<model>/nconst<N>/<variant>``: ``label``
+is the features directory, ``default`` where there is none, and ``regime`` and
+``augmentation_scheme`` are read off the variant (``aug_so2`` is augmentation under
+SO(2), ``baseline_1block`` the baseline). The count comes from the run the main entry
+names, found in the store by its id alone. A run the store lacks, or a manifest that
+names none, gives a count of ``nan`` and a warning on stderr, as does a quantised run
+whose float network cannot be traced::
 
     python3 scripts/analysis/collect_params.py <root> [<root> ...] --out params.csv
 """
@@ -45,7 +43,6 @@ COLUMNS = [
     "label",
     "variant",
     "params",
-    "flops",
     "mlflow_run_id",
     "run_dir",
 ]
@@ -149,15 +146,14 @@ def _check(run: Path, names: dict[str, object]) -> None:
             _warn(f"{run} logs {column}={value}, its path says {names[column]}")
 
 
-def _counts(root: Path, run_id: str | None, names: dict, where: Path) -> dict:
-    """The row's two counts, with a warning where the store lacks the run."""
+def _count(root: Path, run_id: str | None, names: dict, where: Path) -> dict:
+    """The row's parameter count, with a warning where the store lacks the run."""
     run = _store_run(root, run_id)
     if run is None:
-        _warn(f"{where}: no run {run_id} in {root / STORE}, so its counts are nan")
+        _warn(f"{where}: no run {run_id} in {root / STORE}, so its count is nan")
     else:
         _check(run, names)
-    flops = _param(run, "algorithm/flops")
-    return {"params": _params(root, run, names["model"]), "flops": flops}
+    return {"params": _params(root, run, names["model"])}
 
 
 def _row(root: Path, manifest: Path) -> dict[str, object] | None:
@@ -167,8 +163,8 @@ def _row(root: Path, manifest: Path) -> dict[str, object] | None:
     if names is None:
         return None
     run_id = entry.get("mlflow_run_id")
-    counts = _counts(root, run_id, names, manifest.parent)
-    return names | counts | {"mlflow_run_id": run_id or NAN, "run_dir": manifest.parent}
+    count = _count(root, run_id, names, manifest.parent)
+    return names | count | {"mlflow_run_id": run_id or NAN, "run_dir": manifest.parent}
 
 
 def _manifests(root: Path) -> list[Path]:

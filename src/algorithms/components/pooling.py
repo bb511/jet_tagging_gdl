@@ -6,7 +6,8 @@ AGGREGATIONS = ("sum", "max", "sum_over_n")
 def _masked_pool(h: torch.Tensor, real: torch.Tensor, aggregation: str) -> torch.Tensor:
     """Pool (jets, constituents, width) over the real constituents, to (jets, width).
 
-    The Linformer's components can be negative. This method accounts for that.
+    A padded slot enters the maximum as minus infinity, so that it never wins, even
+    where every real component is negative.
 
     :param real: (jets, constituents, 1), True for a real constituent.
     :param aggregation: one of `AGGREGATIONS`. ``sum_over_n`` divides the masked sum by

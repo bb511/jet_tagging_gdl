@@ -17,12 +17,12 @@ data:
 trainer:
   precision: 32
 
-# TF32 on Ampere and later, a no-op on a V100; it keeps the fp32 range that forced precision 32.
+# TF32 on Ampere and later GPUs; it keeps the fp32 range that forced precision 32.
 extras:
   matmul_precision: high
 
 algorithm:
-  # Mean real multiplicity 49.44 of the training jets (record cache, 2026-09-13) plus the two beams.
+  # Mean real multiplicity 49.44 of the training jets plus the two beams.
   nbar: 51.4
   # Speed knob: the dense pair tensor over the 152 slots is 89 % padding.
   n_chunks: 2

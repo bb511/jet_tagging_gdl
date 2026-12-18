@@ -8,7 +8,7 @@
 # so the augmentation and SCL regimes are not run on it.
 # Each block carries the best of the first 200 completed trials, by trial
 # number, of its own study under logs/optuna/hls4ml/;
-# a block whose study is missing carries none and says so (transferred ablation).
+# a block without a study carries its experiment config's hyperparameters and says so.
 #
 # Every command is commented out: copy one to run it by hand, or feed the whole
 # file to scripts/experiments/submit_train.sh, which runs them under nohup.
@@ -65,7 +65,7 @@
 
 # ------------------------------------------------------------------------
 # pelican_lorentz  nconst=150  baseline  (method=augmentation, group=none)
-# transferred from experiment config (no study yet)
+# hyperparameters of the experiment config (no study)
 # ------------------------------------------------------------------------
 # python3 src/train.py \
 #     experiment=hls4ml/pelican_lorentz_150 \

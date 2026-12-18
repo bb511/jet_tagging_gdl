@@ -79,8 +79,8 @@ def _param_groups(module: nn.Module, decay_1d_params: bool) -> list[dict]:
 class JetTaggingModule(LightningModule):
     """Classify jets into the datamodule's classes, under either training method.
 
-    Subclasses set `required_features` when the network needs specific features. These
-    need to be present in the data, otherwise an error is thrown.
+    Subclasses set `required_features` when the network needs specific columns; `setup`
+    raises unless `data.features` lists exactly those, in order.
     """
 
     # Features the network needs, in its own order; None means "whatever the data give".
@@ -116,24 +116,23 @@ class JetTaggingModule(LightningModule):
         """
         :param nconstituents: constituents per jet.
         :param group: symmetry group of the SCL, read only under ``method="symm_loss"``.
-        :param transform_kwargs: additional arguments for the symmetry transformation
-            that is applied to the data.
-        :param optimizer: optimiser used to train the network, Hydra object.
-        :param scheduler: scheduler for the learning rate, Lightning object.
+        :param transform_kwargs: further arguments of the SCL's transform.
+        :param optimizer: the optimiser's partial, which takes the parameter groups.
+        :param scheduler: Lightning's scheduler dict, whose ``scheduler`` entry is a
+            partial that takes the optimiser.
         :param decay_1d_params: apply the optimiser's weight decay to the biases and
             norm gains too; false exempts them.
-        :param net_kwargs: additional arguments for the specific network that is being
-            used, forwarded to the 'build_net' method of each network class.
+        :param net_kwargs: forwarded to ``build_net``.
         """
         super().__init__()
-        # Optimiser and scheduler partials out of hparams.
+        # Kept out of the hyperparameters, so that a checkpoint holds plain containers.
         self.save_hyperparameters(logger=False, ignore=["optimizer", "scheduler"])
         self.transform_kwargs = dict(transform_kwargs or {})
 
         self._optimizer = optimizer
         self._scheduler = scheduler
         self.net = self.build_net(**net_kwargs)
-        # The SCL term, which checks its group at construction; nothing penalises augmentation.
+        # None under augmentation, which adds no term to the loss.
         self.symm_loss = _symm_loss(method, group, symm_loss_weight)
         self._build_metrics(output_dim, method)
 
@@ -144,7 +143,7 @@ class JetTaggingModule(LightningModule):
         """Set ``flops_total``, ``ebops_total`` and ``ebops_unpriced``.
 
         The FLOP pass draws its example and any dropout mask from the global stream, so
-        it is part of every run's initialisation stream; the eBOP pass leaves the stream
+        it is part of every run's initialisation stream; the EBOP pass leaves the stream
         untouched.
         """
         self.flops_total = count_flops_per_jet(self, nconstituents, nbr_feats)
@@ -225,7 +224,8 @@ class JetTaggingModule(LightningModule):
         return self._symm_transform(x)
 
     def on_train_start(self) -> None:
-        """Clean up the sanity check values, and compile the net if asked."""
+        """Reset the sanity check's validation metrics, and compile the network if
+        asked."""
         self.val_loss.reset()
         self.val_acc.reset()
         self.val_acc_best.reset()
@@ -319,9 +319,9 @@ class JetTaggingModule(LightningModule):
         self.net.compile()
 
     def _resolve_features(self, datamodule) -> None:
-        """Record which columns of the incoming batches the network actually uses.
+        """Record which columns of the incoming batches the network uses.
 
-        Under the SCL, and whenever the datamodule keeps all 16 record columns at test
+        Under the SCL, and whenever the datamodule keeps every record column at test
         time, batches are wider than the network's input and the reduction indices are
         needed; otherwise only a network with `required_features` reorders anything.
         """
@@ -360,8 +360,8 @@ class JetTaggingModule(LightningModule):
     def _set_up_scheduler(self, optimizer: torch.optim.Optimizer) -> dict:
         """Instantiate the scheduler partial and return it inside its Lightning dict.
 
-        If a scheduler needs to know the number of steps in the whole training, this is
-        set at the level of the trainer, not here.
+        A scheduler that takes ``total_steps`` gets the trainer's estimate of the run's
+        steps.
         """
         scheduler_cfg = dict(self._scheduler)
         scheduler_fn = scheduler_cfg.pop("scheduler")

@@ -76,8 +76,7 @@ def _main_manifest(base_dir: Path) -> Manifest:
     """The main run's manifest, at the top of *base_dir*.
 
     :raises FileNotFoundError: when it is missing: the merge takes the run's name and
-        directory from it, and the folds are the uncertainty on it, not a run of their
-        own.
+        directory from it.
     """
     path = base_dir / MANIFEST_FILENAME
     if not path.is_file():
@@ -92,8 +91,8 @@ def _one_fold_manifest(path: Path) -> Manifest:
     """The manifest a ``fold=<i>`` process wrote, holding that one fold and nothing
     else.
 
-    :raises ValueError: otherwise, as for a sequential k-fold manifest dropped into a
-        ``fold_<i>/`` directory, whose folds would then be counted twice.
+    :raises ValueError: otherwise, since the merge takes the one run of a ``fold_<i>/``
+        manifest as that fold.
     """
     manifest = read_manifest(path)
     if len(manifest.runs) != 1 or manifest.runs[0].fold_idx is None:

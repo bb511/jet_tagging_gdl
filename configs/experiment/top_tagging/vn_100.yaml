@@ -16,7 +16,7 @@ data:
   features: [pt, eta, phi]
   batch_size: 2048
 
-# The hls4ml N = 150 optimum, trial 195 (val/acc_best 0.8269).
+# The hls4ml N = 150 optimum.
 algorithm:
   output_dim: 2
   dropout: 0.0

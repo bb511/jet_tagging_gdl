@@ -10,4 +10,4 @@ experiment_name: hls4ml_jetformer_nconst16
 
 data:
   nconstituents: 16
-# Algorithm defaults: the published configuration.
+# Algorithm defaults: the published configuration, with layer norm for its batch norm.

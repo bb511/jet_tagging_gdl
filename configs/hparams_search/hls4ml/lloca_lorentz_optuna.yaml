@@ -10,7 +10,7 @@ hydra:
     study_name: lloca_lorentz_nconst${data.nconstituents}_${data.method}_${data.augmentation_scheme}
     n_trials: 200
 
-    # Holds the references' default: 8 blocks, 8 heads of 8x0n+2x1n, mlp_factor 2, frames-net 32.
+    # Holds the algorithm config's network: 8 blocks, 8 heads of 8x0n+2x1n, mlp_factor 2, frames-net 32.
     params:
       algorithm.num_blocks: choice(2, 4, 6, 8, 12)
       algorithm.num_heads: choice(2, 4, 8)

@@ -27,6 +27,7 @@
 #     data.n_folds=5 \
 #     checkpoint_manifest_path=logs/train/top_tagging/pelican_lorentz/nconst100/baseline \
 #     results_table.invariance_metric=tv \
+#     extras.matmul_precision=highest \
 #     trainer=gpu \
 #     trainer.devices=[0] \
 #     hydra.run.dir=logs/eval/top_tagging/pelican_lorentz/nconst100/baseline

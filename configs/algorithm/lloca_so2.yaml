@@ -13,7 +13,8 @@ symm_loss_weight: 0.1
 transform_kwargs: ${data.transform_kwargs}
 
 frames: so2
-# The tagging guide's size-0 LLoCa-Transformer: 8x0n+2x1n per head, so 128 channels.
+# The size-0 LLoCa-Transformer of the tagging guide (arXiv:2608.02735): 8x0n+2x1n per head,
+# so 128 channels.
 num_blocks: 8
 num_heads: 8
 attn_scalars: 8
@@ -41,5 +42,4 @@ scheduler:
   interval: step
   frequency: 1
 
-# 25 to 35 % less time per step than eager (olgpu V100, 2026-09-30); eager in the N = 16 searches.
 compile: true

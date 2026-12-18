@@ -8,7 +8,7 @@ tags: ["hls4ml", "lorentznet", "nconst-50"]
 
 experiment_name: hls4ml_lorentznet_nconst50
 
-# Half the usual batch: memory follows the squared multiplicity (mean 1 800 at 50 slots).
+# Half the usual batch: memory follows the squared multiplicity.
 data:
   nconstituents: 50
   batch_size: 1024
@@ -17,7 +17,7 @@ data:
 trainer:
   precision: 32
 
-# TF32 on Ampere and later, a no-op on a V100; it keeps the fp32 range that forced precision 32.
+# TF32 on Ampere and later GPUs; it keeps the fp32 range that forced precision 32.
 extras:
   matmul_precision: high
 

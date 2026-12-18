@@ -9,15 +9,22 @@ folds: the accuracy, the AUC of top against qcd, and the background rejection 1/
 a signal efficiency eps_S of 30 % and of 50 %, top being the signal. The published
 figures follow, each with the arXiv number of the paper it was read from.
 
+``--csv <path>`` also writes every run's figures, main and folds, one row per run. Each
+row names the results table and the regime of its evaluation, read off the
+configuration Hydra saved in the run directory.
+
     python3 scripts/analysis/top_tagging_summary.py \\
         logs/eval/top_tagging/lorentznet/nconst100/baseline \\
         logs/eval/top_tagging/deepsets/nconst100/baseline
 """
 
 import argparse
+from functools import cache
 from pathlib import Path
 
+import common
 import numpy as np
+from omegaconf import OmegaConf
 from sklearn.metrics import roc_auc_score
 
 QCD, TOP = 0, 1
@@ -27,6 +34,16 @@ REJECTIONS = {"rejection_es30": 0.3, "rejection_es50": 0.5}
 COLUMNS = (("acc", 4), ("auc", 4), ("rejection_es30", 0), ("rejection_es50", 0))
 ROW = "{:<24} {:<12} {:>16} {:>16} {:>12} {:>12}"
 HEADER = ("tagger", "source", "accuracy", "AUC", "1/eB(0.3)", "1/eB(0.5)")
+CSV_HEADER = [
+    "table",
+    "row",
+    "regime",
+    "run",
+    *(name for name, _ in COLUMNS),
+    "eval_dir",
+]
+# data.method -> the prefix of its regimes' names in the catalogues.
+REGIME_PREFIX = {"augmentation": "aug", "symm_loss": "symm"}
 # (tagger, arXiv number, accuracy, AUC, 1/eps_B at eps_S = 30 % and 50 %) as published;
 # "-" where the paper reports none.
 LITERATURE = (
@@ -98,6 +115,8 @@ def figures(path: Path) -> dict[str, float]:
     }
 
 
+# Cached, since main() reads every evaluation twice under --csv.
+@cache
 def run_figures(run_dir: Path) -> tuple[dict[str, float], list[dict[str, float]]]:
     """The figures of a run's main run, and of each of its folds in fold order."""
     outputs = run_dir / "outputs"
@@ -138,16 +157,43 @@ def _rows(run_dir: Path) -> list[tuple[str, ...]]:
     return rows
 
 
+def _table_and_regime(run_dir: Path) -> tuple[str, str]:
+    """The results table an evaluation wrote its row to, named as
+    ``src/utils/results_table.py`` names it, and its regime, named as the catalogues
+    name it."""
+    cfg = OmegaConf.load(run_dir / ".hydra" / "config.yaml")
+    table = cfg.results_table.subdir or "_".join(cfg.data.features)
+    scheme = cfg.data.augmentation_scheme
+    if scheme == "none":
+        return table, "baseline"
+    return table, f"{REGIME_PREFIX[cfg.data.method]}_{scheme}"
+
+
+def _csv_rows(run_dirs: list[Path]) -> list[dict[str, object]]:
+    """One row per run: each evaluation's main run, then its folds in fold order."""
+    rows = []
+    for run_dir in run_dirs:
+        table, regime = _table_and_regime(run_dir)
+        main, folds = run_figures(run_dir)
+        runs = {"main": main} | {f"fold_{i}": fold for i, fold in enumerate(folds, 1)}
+        head = {"table": table, "row": _label(run_dir), "regime": regime}
+        tail = {"eval_dir": str(run_dir)}
+        rows += [head | {"run": run} | values | tail for run, values in runs.items()]
+    return rows
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "run_dirs", nargs="+", type=Path, help="Evaluation run directories."
     )
+    parser.add_argument("--csv", type=Path, help="Also write every run's figures here.")
     return parser.parse_args()
 
 
 def main() -> None:
-    """Print one table: the evaluated runs, then the published figures."""
+    """Print one table: the evaluated runs, then the published figures; under --csv,
+    also write every run's figures."""
     args = _parse_args()
     print(ROW.format(*HEADER))
     for run_dir in args.run_dirs:
@@ -156,6 +202,8 @@ def main() -> None:
     print()
     for row in LITERATURE:
         print(ROW.format(*row))
+    if args.csv:
+        common.write_csv(args.csv, _csv_rows(args.run_dirs), CSV_HEADER)
 
 
 if __name__ == "__main__":

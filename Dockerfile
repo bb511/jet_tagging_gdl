@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1.6
 #
-# The image the NGT pods run this repository in. The environment is the one poetry.lock pins:
-# Python 3.11 (the loader the data record ships requires 3.11+), torch 2.9.1+cu126 from the
-# PyTorch index the lock records, lightning 2.6. The CUDA runtime comes with the torch wheels,
-# so a plain python base is enough; the driver is the pod's. The repository itself is not
-# copied in: each pod clones it, so the image only changes when the lock does.
+# An image for running this repository on a GPU cluster, with the environment
+# poetry.lock pins: Python 3.11 (the data record's loader needs 3.11 or later), torch
+# 2.9.1+cu126 from the PyTorch index and lightning 2.6. The torch wheels bring the CUDA
+# runtime, so a plain Python base suffices; the driver is the host's. The repository is
+# cloned in each container rather than copied in, so the image changes only when the
+# lock does.
 #
-#   docker build --platform linux/amd64 -t registry.cern.ch/adl1t/jet_tagging_gdl:dev .
-#   docker push registry.cern.ch/adl1t/jet_tagging_gdl:dev
+#   docker build --platform linux/amd64 -t <registry>/jet_tagging_gdl:dev .
+#   docker push <registry>/jet_tagging_gdl:dev
 
 ARG PYTHON_IMAGE=python:3.11-slim-bookworm
 # The version that wrote poetry.lock; an older one may refuse the lock's format.
@@ -39,8 +40,8 @@ RUN python -m venv /opt/venv \
 WORKDIR /deps
 COPY pyproject.toml poetry.lock /deps/
 
-# package-mode is false, so there is no project to install, only its dependencies; the dev
-# group (pytest, pre-commit) is included so the tests can run on a pod.
+# package-mode is false, so only the dependencies are installed: with the dev group
+# (pytest, pre-commit), for the tests, and without the optional group hgq.
 RUN --mount=type=cache,target=/root/.cache/pip \
     --mount=type=cache,target=/root/.cache/pypoetry \
     poetry install --no-ansi --no-root

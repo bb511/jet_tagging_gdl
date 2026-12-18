@@ -13,7 +13,7 @@ axis[rs_] := {rs[[1, col["eta"]]] - rs[[1, col["etarel"]]],
    Mod[rs[[1, col["phi"]]] - rs[[1, col["phirel"]]] + Pi, 2 Pi] - Pi};
 unwrap[phi_, c_] := c + (Mod[phi - c + Pi, 2 Pi] - Pi);
 orig = rowsOf["none"]; ptmax = Max[orig[[All, col["pt"]]]];
-origCol = Black; blue = RGBColor["#0077BB"]; (* the original black, the symmetry Figure 1's blue *)
+origCol = Black; blue = RGBColor["#0077BB"]; (* the original black, the transformed copy Figure 1's blue *)
 disks[rs_, c_, colour_, op_] := {colour, Opacity[op],
    MapThread[Disk[{#1, unwrap[#2, c]}, 0.006 + 0.07 Sqrt[#3/ptmax]] &,
     {rs[[All, col["eta"]]], rs[[All, col["phi"]]], rs[[All, col["pt"]]]}]};

@@ -1,4 +1,4 @@
-"""Dense stacks: the MLP, the Linformer head and the DeepSets networks."""
+"""Dense stacks: linear layers with ReLU between them."""
 
 import torch
 from torch import nn

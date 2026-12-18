@@ -17,7 +17,7 @@ unwrap[phi_, c_] := c + (Mod[phi - c + Pi, 2 Pi] - Pi);
 orig = rowsOf["none"]; ptmax = Max[orig[[All, col["pt"]]]];
 
 font = "Times";
-origCol = GrayLevel[0.8]; transCol = RGBColor["#0077BB"]; daggerCol = RGBColor["#CC3311"]; (* original: a light grey shadow; transformed: the cylinder's tol blue; dagger: tol red *)
+origCol = GrayLevel[0.8]; transCol = RGBColor["#0077BB"]; daggerCol = RGBColor["#CC3311"]; (* original: a light grey shadow; transformed: the cylinder's blue, Paul Tol's; dagger: his red *)
 frameLine = AbsoluteThickness[0.8];
 disks[rs_, c_, colour_, op_] := {colour, Opacity[op],
    MapThread[Disk[{#1, unwrap[#2, c]}, 0.004 + 0.045 Sqrt[#3/ptmax]] &,

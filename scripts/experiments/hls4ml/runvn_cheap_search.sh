@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ========================================================================
-# VECTOR NEURONS, CHEAP FAMILY: HYPERPARAMETER SEARCH COMMANDS
+# ONE-BLOCK VECTOR NEURONS (vn_cheap): HYPERPARAMETER SEARCH COMMANDS
 # ========================================================================
 # The one-block vector neurons without gate or stream, searched twice per
 # constituent count in the baseline regime: as they are (blocks 1, 3, 5 at
@@ -15,7 +15,7 @@
 # experiment and the regime, hence one label: select them by index with
 # --only, never by name, and give their pools different --tag values.
 #
-# Hand-maintained, unlike the train and eval catalogues. Every command is
+# Hand-written, as every search catalogue is. Every command is
 # commented out; feed the whole file to scripts/experiments/submit_search.sh
 # or scripts/experiments/submit_search_ngt.sh.
 

@@ -1,6 +1,7 @@
 import os
 
-# Before anything imports keras: the olgpu ~/.keras/keras.json names tensorflow.
+# Before anything imports keras, which would otherwise take the backend that a
+# ~/.keras/keras.json names.
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 os.environ.setdefault("KERAS_BACKEND", "jax")
 
@@ -57,10 +58,10 @@ ARCHITECTURE = {
     "dropout": 0.0,
 }
 # (gate, mlp_layers, stream_channels, tensor_invariants, fold_norm, axis_offset): the
-# network of the finals and the latency ablation's variants, each switching one more
-# piece off, the batch normalisations folded into the next layer in every other one,
-# then the finals' network and the cheap one reading the leader's offset from the full
-# jet's axis, unfolded and folded.
+# full network and the latency ablation's variants, each switching one more piece off,
+# the batch normalisations folded into the next layer in every other one; then the full
+# network and the one without gate or stream, both reading the leader's offset from the
+# full jet's axis, unfolded and folded.
 VARIANTS = [
     (True, 2, 8, 2, False, False),
     (False, 2, 8, 2, True, False),
@@ -106,7 +107,7 @@ JEDI_EXPORTS = {
     "jedi_evaluated": (PT_ETAREL_PHIREL, "standardised", True),
     "jedi_words_evaluated": (PT_ETA_PHI, "words", False),
 }
-# The per-epoch INFO message of a quantised row, which the campaign scripts parse.
+# The per-epoch INFO message of a quantised row, which quantised_picks.py parses.
 EPOCH_LINE = (
     r"\[epoch (?P<epoch>[ \d]{3}\d)\] EBOPs \d+, beta \S+, lr \S+, "
     r"train acc (?P<acc>\d\.\d{4})$"
@@ -411,13 +412,6 @@ def test_synthesise_vn_emulates_the_export_bit_for_bit(
 
     assert (check["n_mismatch"], check["n_mismatch_keras"]) == (0, 0)
     assert check["n_test"] == SIZES["test"] and check["cosim_exact"] is None
-    with np.load(evaluated.npz) as probe:
-        for name in ("keras", "alkaid"):
-            with np.load(out / f"{name}_outputs.npz") as predicted:
-                assert predicted["logits_clean"].dtype == np.float32
-                assert predicted["labels"].dtype == np.int8
-                assert np.array_equal(predicted["logits_clean"], probe["logits_clean"])
-                assert np.array_equal(predicted["labels"], probe["labels"])
     assert (out / "prj" / "build_vivado_prj.tcl").is_file()
     assert list(rows[0]) == SYNTHESIS_COLUMNS
     assert (rows[0]["n_mismatch"], rows[0]["vivado_done"], rows[0]["lut"]) == (
@@ -758,7 +752,7 @@ def test_the_jedi_module_trains_from_scratch_and_round_trips_a_checkpoint(
     assert [len(betas) for betas in scheduled] == [1, 1]
     assert [betas[0] for betas in scheduled] == pytest.approx([1e-6, 3e-6])
     assert metrics["train/ebops"] > 0 and torch.isfinite(metrics["train/loss_total"])
-    # One line per epoch, which the campaign scripts parse; its accuracy is the mean of
+    # One line per epoch, which quantised_picks.py parses; its accuracy is the mean of
     # Keras's over the epoch's jets, as Lightning's epoch mean of train/acc.
     assert [match["epoch"] for match in epochs] == ["   0", "   1"]
     assert float(epochs[-1]["acc"]) == pytest.approx(

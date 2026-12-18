@@ -15,7 +15,7 @@ data:
 trainer:
   precision: 32
 
-# TF32 on Ampere and later, a no-op on a V100.
+# TF32 on Ampere and later GPUs.
 extras:
   matmul_precision: high
 

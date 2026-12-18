@@ -2,9 +2,10 @@
 # ========================================================================
 # JET-LEVEL OBSERVABLES WITHOUT ETA (52): HYPERPARAMETER SEARCH COMMANDS
 # ========================================================================
-# The MLP on the record's jet-level observables less the jet rapidity
-# j_eta, standardised with the moments of its training split: the ceiling
-# for the rows exact under the beam boost, which cannot see the rapidity.
+# The MLP on the record's jet-level observables less the jet
+# pseudorapidity j_eta, standardised with the mean and standard deviation of
+# its training split: the ceiling for the rows exact under the beam boost,
+# which cannot see it.
 # The observables are computed upstream from the whole jet and never
 # transformed, so the row runs the baseline alone, labelled with the one
 # constituent count that never truncates the jet: 1 study of 200 trials.

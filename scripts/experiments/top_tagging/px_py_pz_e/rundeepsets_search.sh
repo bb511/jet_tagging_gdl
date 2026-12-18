@@ -11,10 +11,11 @@
 # without the second override the trials would join the [pt, etarel,
 # phirel] study of the same name; submit_search.sh refuses a block that
 # carries the first without the second. The first trial of each study,
-# enqueued by the campaign before any driver starts, is the optimum of the
-# row's hls4ml N = 150 study of the same regime on [px, py, pz, e]. The
-# evaluation of the trained models lands in results/top_tagging/px_py_pz_e/
-# by the same feature list.
+# which scripts/experiments/enqueue_hls4ml_optima.py --features px,py,pz,e
+# enqueues before any driver starts, is the optimum of the row's hls4ml
+# N = 150 study of the same regime on [px, py, pz, e]. The evaluation of
+# the trained models lands in results/top_tagging/px_py_pz_e/ by the same
+# feature list.
 #
 # Trials run at data.n_folds=1 with callbacks=search, so they draw no
 # figure and never write to results/. The SCL regimes select _scl_optuna

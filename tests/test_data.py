@@ -240,8 +240,8 @@ def test_full_axis_keeps_the_record_columns_in_the_baseline_alone(
 
 
 def test_the_rebase_measures_the_axis_columns_from_the_kept_constituents() -> None:
-    # The record measures them from the untruncated jet's axis, which disagrees with the
-    # kept one on 70 to 85 % of the entries at 16 constituents; stand-ins of 3 here.
+    # The record measures the axis columns from the untruncated jet's axis; here the
+    # value 3 stands in for them.
     batch = record_jets(6, 8, 5, mass=MASS) / SCALE
     axis = [RECORD_COLUMNS.index(f"j1_{name}") for name in AXIS_COLUMNS]
     untouched = [i for i in range(len(RECORD_COLUMNS)) if i not in axis]

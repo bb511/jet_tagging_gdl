@@ -5,7 +5,7 @@ The input is what ``src/eval.py`` leaves for a ``vn_hgq`` or ``jedi_linear_hgq``
 checkpoint: the directory ``outputs/<label>_hgq/`` (``model.keras``, ``inputs.npz``,
 ``export.json``) and the probe's ``outputs/<label>.npz``, whose clean logits are the
 bit-exact reference. The top module is named by ``--project``, else by the ``port`` of
-``export.json``, else ``vn_hgq``, the name of the exports written before that key existed.
+``export.json``, else ``vn_hgq``.
 
 1. Keras runs on JAX's CPU backend at the ``floatx`` of ``export.json`` (float64
    reproduces the fixed-point arithmetic exactly, float32 does not); another backend is
@@ -18,13 +18,9 @@ bit-exact reference. The top module is named by ``--project``, else by the ``por
    constant matrix-vector products solved by ``--method0`` at ``--hard-dc``; under
    ``--ternary aware`` its adder pairs are then fused latency-aware, so that the
    emulation of step 5 and the co-simulation of step 7 check the fused logic;
-5. the Keras and the alkaid predictions are written to ``<out>/keras_outputs.npz`` and
-   ``<out>/alkaid_outputs.npz`` in the layout of the probe's file, so that
-   ``scripts/analysis/compare_outputs.py`` reads off either its working points and its
-   ROC gap against the probe's logits; alkaid's emulation is then compared with the
-   probe's logits: ``n_mismatch`` counts the logit entries that differ, and more than
-   ``--max-mismatch`` stops the run, after the two files are written; the macro (mean
-   per-class recall, torchmetrics' default) and micro accuracies follow;
+5. alkaid's emulation is compared with the probe's logits: ``n_mismatch`` counts the
+   logit entries that differ, and more than ``--max-mismatch`` stops the run; the macro
+   (mean per-class recall, torchmetrics' default) and micro accuracies follow;
 6. the Verilog project ``<out>/prj/`` is written for ``--part`` at ``--clock`` ns, with
    alkaid's own ternary-adder fusion under ``--ternary fused`` alone, and
    ``<out>/check.json`` records steps 3 to 7;
@@ -33,8 +29,8 @@ bit-exact reference. The top module is named by ``--project``, else by the ``por
 8. unless ``--no-vivado``, Vivado implements the project out of context through
    alkaid's ``build_vivado_prj.tcl`` (reports in ``prj/output_<project>/reports/``);
 9. alkaid's project report (``prj/report.json``) and ``check.json`` make one row of
-   ``--csv``; the Vivado columns hold NaN when Vivado has not run. An existing
-   ``--csv`` whose header is not today's is refused before step 1.
+   ``--csv``; the Vivado columns hold NaN when Vivado has not run. An existing ``--csv``
+   whose header differs from ``CSV_FIELDS`` is refused before step 1.
 
 Nothing is imported from ``src``, so the script runs wherever
 ``scripts/synthesis/requirements.txt`` is installed. A project written on one machine
@@ -45,7 +41,7 @@ run in ``<dir>/prj``::
         --outputs-npz <eval dir>/outputs/main.npz --out <dir> --no-cosim --no-vivado
     python scripts/synthesis/synthesise_vn.py --out <dir> --report-only
 
-``--estimate-only`` needs ``--export-dir`` alone and runs neither Keras nor a tool: it
+``--estimate-only`` needs ``--export-dir`` alone and runs neither Verilator nor Vivado: it
 traces the model under every CMVM method of ``METHODS`` at every hard_dc of
 ``SCAN_HARD_DC``, keeps the setting of fewest pipeline stages at ``--latency-cutoff``
 (of equal stages, the shortest delay) and writes ``<out>/estimate.json``: the setting,
@@ -75,8 +71,8 @@ import numpy as np
 
 LOG = logging.getLogger("synthesise_vn")
 
-# The top module of an export whose export.json names no port: those of vn_hgq written
-# before the key existed. It also names the Vivado output directory output_<project>/.
+# The top module of an export whose export.json names no port, as older vn_hgq exports
+# do. The project name also names Vivado's output directory output_<project>/.
 DEFAULT_PROJECT = "vn_hgq"
 VIVADO_ARGS = (
     "-mode",
@@ -118,10 +114,10 @@ METHODS = ("wmc", "mc", "wmc-pdc", "mc-pdc")
 TERNARY = ("fused", "off", "aware")
 # --estimate-only traces under every method of METHODS at each of these hard_dc.
 SCAN_HARD_DC = (0, 1)
-# Vivado's mapping at 5 ns, fitted on the 13 designs implemented by 2026-10-14
-# (JEDI-linear and the vector neurons): a product of two variables whose narrower
-# operand has more than DSP_MIN_BITS bits lands in a DSP (counts within 2 %), and the
-# LUTs are LUTS_PER_COST of alkaid's cost without those products (0.89 to 0.95).
+# Vivado's mapping at 5 ns, fitted on 13 implemented designs of JEDI-linear and the
+# vector neurons: a product of two variables whose narrower operand has more than
+# DSP_MIN_BITS bits lands in a DSP (counts within 2 %), and the LUTs are LUTS_PER_COST
+# of alkaid's cost without those products (0.89 to 0.95 per design).
 DSP_MIN_BITS = 5
 LUTS_PER_COST = 0.92
 
@@ -393,10 +389,9 @@ def fuse_aware(comb: Any) -> Any:
     """Fuse the adder pairs alkaid would fuse, keeping a ternary adder only when it is
     no later than the binary root it replaces, so that no output is delayed.
 
-    From the latency study of 2026-10-09 on alkaid 0.8.1 and the fusion of every design
-    of the FPGA comparison (``--ternary aware``), but not an alkaid option: alkaid
-    scores a pair by the adders it saves alone, and fusing a root with one child of a
-    balanced tree lengthens the path, the sibling staying binary.
+    Not an alkaid option: alkaid scores a pair by the adders it saves alone, and fusing
+    a root with one child of a balanced tree lengthens the path while the sibling stays
+    binary.
     """
     from alkaid.trace.passes import add_surrogate, dead_code_elimin
     from alkaid.trace.passes.surrogate import cost_lat_ternary_add
@@ -419,11 +414,12 @@ def _disable_msb_wrap_pass() -> None:
     In alkaid 0.8.1 the pass sets to zero the shift of a one-bit quantise op whose
     output step equals the MSB weight of its source, but the step is measured after the
     shift and the MSB before it, so a nonzero shift is dropped and the op reads another
-    bit of its source. The emulation and the RTL carry the error alike and only the
-    Keras check sees it; without the pass the affected JEDI-linear designs were exact at
-    the same cost (2026-10-12).
+    bit of its source. The emulation and the RTL carry the error alike, and only the
+    Keras check sees it. Without the pass the affected designs are exact at the same
+    alkaid cost.
     """
-    # TODO(Patrick): remove once alkaid fixes the pass upstream.
+    # TODO(Patrick): remove once alkaid fixes the pass upstream, that is, once the
+    # emulation matches the Keras logits (n_mismatch 0) with the pass on.
     import alkaid.trace.passes.canon as canon
 
     canon.canonicalize_msb_wraps = lambda comb: comb
@@ -437,12 +433,13 @@ def _keep_constant_products() -> None:
     each row to ``cmvm``, which sums the solver's parts into an array whose hardware
     configuration it takes from a traced variable among them. Where every element of the
     row that meets a nonzero weight is constant, none is left and StopIteration is
-    raised. Such a row arose where the EBOPs penalty had pruned a dense layer to two
-    weights and coarsened its input quantiser until the elements they meet took single
-    values (2026-10-15). Its product is computed directly here, as alkaid computes a
-    constant matrix's.
+    raised. Such a row arises when the EBOPs penalty prunes a dense layer to a few
+    weights and coarsens its input quantiser until the elements they meet take single
+    values. Its product is computed directly here, as alkaid computes a constant
+    matrix's.
     """
-    # TODO(Patrick): remove once alkaid fixes cmvm upstream.
+    # TODO(Patrick): remove once alkaid fixes cmvm upstream and such a row no longer
+    # raises StopIteration.
     import alkaid.trace.fixed_variable_array as fva
 
     if hasattr(fva.cmvm, "__wrapped__"):
@@ -587,21 +584,11 @@ def generate(
         raise SystemExit("the Verilator co-simulation differs from alkaid's emulation")
 
 
-def write_predictions(out: Path, labels: np.ndarray, **logits: np.ndarray) -> None:
-    """Write ``<out>/<name>_outputs.npz`` for each keyword, in the layout of the probe's
-    file: ``logits_clean`` (jets, classes) in float32, exact behind the output
-    quantiser, and ``labels`` (jets,) in int8."""
-    out.mkdir(parents=True, exist_ok=True)
-    for name, values in logits.items():
-        arrays = {"logits_clean": values.astype(np.float32)}
-        np.savez(out / f"{name}_outputs.npz", **arrays, labels=labels.astype(np.int8))
-
-
 def predict(
-    args: argparse.Namespace, model: Any, parts: list[np.ndarray], labels: np.ndarray
+    args: argparse.Namespace, model: Any, parts: list[np.ndarray]
 ) -> tuple[Any, np.ndarray, np.ndarray]:
     """Steps 3 to 5 up to the comparison: the Keras prediction, alkaid's trace and its
-    emulation, both predictions written for ``compare_outputs.py``.
+    emulation.
 
     :return: the traced logic and the Keras and alkaid logits (jets, classes).
     """
@@ -609,7 +596,6 @@ def predict(
     options = {"hard_dc": args.hard_dc, "method0": args.method0}
     comb = _timed("alkaid trace", trace_comb, model, options, args.ternary)
     y_alkaid = _timed("alkaid emulation", comb.predict, parts, args.threads)
-    write_predictions(args.out, labels, keras=y_keras, alkaid=y_alkaid)
     return comb, y_keras, y_alkaid
 
 
@@ -625,7 +611,7 @@ def build(args: argparse.Namespace) -> None:
     model = _timed("loading", load_model, args.export_dir, export["floatx"])
     words, logits, labels = load_reference(args.export_dir, args.outputs_npz)
     parts = split_inputs(model, words)
-    comb, y_keras, y_alkaid = predict(args, model, parts, labels)
+    comb, y_keras, y_alkaid = predict(args, model, parts)
     stats = emulation_stats(y_keras, y_alkaid, logits, labels)
     check = record_emulation(args, export, stats)
     generate(args, comb, flatten(parts), y_alkaid, check)
@@ -667,8 +653,8 @@ def _pipelined(args: argparse.Namespace, model: Any, method0: str, hard_dc: int)
 
 
 def scan(args: argparse.Namespace, model: Any) -> tuple[dict[str, Any], Any]:
-    """The setting of fewest pipeline stages, of equal stages the shortest delay, as the
-    implementations were chosen from 2026-10-12, and its pipelined logic."""
+    """The setting of fewest pipeline stages, of equal stages the shortest delay, and
+    its pipelined logic."""
     results = []
     for method0, hard_dc in itertools.product(METHODS, SCAN_HARD_DC):
         cycles, comb = _pipelined(args, model, method0, hard_dc)
@@ -740,11 +726,7 @@ def vivado_timing(report: dict[str, Any]) -> dict[str, float]:
 
 def csv_row(check: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     """Merge ``check.json`` and alkaid's project report into one row of ``CSV_FIELDS``,
-    NaN wherever a step has not run.
-
-    The row holds no working point: ``compare_outputs.py`` reads those off
-    ``keras_outputs.npz`` and ``alkaid_outputs.npz`` beside ``check.json``.
-    """
+    NaN wherever a step has not run."""
     row = {column: _number(report, key) for column, key in REPORT_FIELDS.items()}
     row.update(vivado_timing(report), **check)
     now = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -754,7 +736,7 @@ def csv_row(check: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
 
 def check_header(path: Path) -> None:
     """Refuse to append to a CSV whose header is not ``CSV_FIELDS``, which a row would
-    misalign: one written before a column was added."""
+    misalign."""
     if not path.exists():
         return
     with path.open(newline="") as handle:

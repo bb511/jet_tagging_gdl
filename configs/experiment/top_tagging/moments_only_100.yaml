@@ -16,7 +16,7 @@ data:
   features: [pt, etarel, phirel]
   batch_size: 2048
 
-# The hls4ml N = 150 optimum, trial 105 (val/acc_best 0.8177).
+# The hls4ml N = 150 optimum.
 algorithm:
   output_dim: 2
   moments: rankcut

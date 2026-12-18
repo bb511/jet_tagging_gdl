@@ -3,8 +3,8 @@
 # JET-LEVEL OBSERVABLES (53): HYPERPARAMETER SEARCH COMMANDS
 # ========================================================================
 # The MLP on the record's 53 jet-level observables, standardised with
-# the moments of its training split: the ceiling the networks are read
-# against.
+# the mean and standard deviation of its training split: the ceiling the
+# networks are read against.
 # The observables are computed upstream from the whole jet and never
 # transformed, so the row runs the baseline alone, labelled with the one
 # constituent count that never truncates the jet: 1 study of 200 trials.

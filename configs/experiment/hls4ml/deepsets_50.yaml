@@ -11,7 +11,7 @@ experiment_name: hls4ml_deepsets_nconst50
 data:
   nconstituents: 50
 
-# From the earlier study's 32-constituent search: a starting point, not tuned at this count.
+# A starting point; the train catalogues carry the tuned values.
 algorithm:
   phi_layers: [64, 64, 32]
   rho_layers: [32, 32, 16]

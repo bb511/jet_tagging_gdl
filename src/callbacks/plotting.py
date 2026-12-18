@@ -28,7 +28,7 @@ class _Predictions:
         self.labels.clear()
 
     def add(self, logits: torch.Tensor, labels: torch.Tensor) -> None:
-        """Accumulate one batch; labels arrive one-hot and are stored as class idxs."""
+        """Accumulate one batch, its one-hot labels stored as class indices."""
         self.logits.append(logits.detach().cpu())
         self.labels.append(labels.argmax(dim=1).detach().cpu())
 

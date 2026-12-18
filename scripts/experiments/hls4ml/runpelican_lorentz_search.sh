@@ -11,9 +11,9 @@
 # augmentation or the SCL; every probe group is exact for it, so its flip
 # rates measure the fp32 floor of the probe.
 #
-# Two studies, not three: the 150-constituent row is not searched (decided
-# 2026-09-27, to spare the H100 week) and runs at the beams-on optimum,
-# which configs/experiment/hls4ml/pelican_lorentz_150.yaml carries.
+# Two studies, not three: the 150-constituent row is not searched, for its
+# cost, and runs at the beams-on optimum, which
+# configs/experiment/hls4ml/pelican_lorentz_150.yaml carries.
 #
 # Trials run at data.n_folds=1 with callbacks=search, so they draw no figure and
 # never write to results/. The study name is not on the command line:

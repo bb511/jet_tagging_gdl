@@ -1,5 +1,6 @@
 #!/usr/bin/env wolframscript
-(* Writes the tabulars of the paper's tables, main text and appendices, from results/.
+(* Writes the tabulars of the paper's tables, main text and appendices, from the results
+   tables under <results dir>.
    Usage: wolframscript -f make_tables.wls <results dir> <out dir> *)
 
 {resultsDir, outDir} = $ScriptCommandLine[[2 ;; 3]];
@@ -75,10 +76,10 @@ momentsTable = perfTable[{
 
 foldCell[r_] := If[r["n_folds"] == 0, "{--}",
    withUnc[100 r["test_acc_fold_mean_frac"], 100 r["test_acc_fold_std_frac"], 2]];
-signed[x_, d_] := If[x >= 0, "+", ""] <> fixed[x, d];
 inputLabel[r_] := If[StringStartsQ[r["inputs"], "full axis"], "full axis", "trigger"];
 fullAxisQ[r_] := inputLabel[r] == "full axis";
-(* The retry designs of N = 150 stay out of both tables; the text quotes the one under 100 ns. *)
+(* Every design but the later checkpoint of N = 150 (protocol "retry"), which the design
+   table of Appendix D adds as a row of its own. *)
 fpgaRows[n_] := Select[readTable["fpga/comparison_n" <> ToString[n] <> ".csv"],
    ! StringStartsQ[#protocol, "retry"] &];
 blockHead[label_, cols_] := {"\\multicolumn{" <> ToString[cols] <> "}{@{}l}{" <> label <> "} \\\\",
@@ -91,10 +92,10 @@ fpgaTabularWide[columns_, header_, blocks_] := StringReplace[
    fpgaTabular["@{\\extracolsep{\\fill}}" <> StringDrop[columns, 3], header, blocks],
    {"\\begin{tabular}" -> "\\begin{tabular*}{\\linewidth}", "\\end{tabular}" -> "\\end{tabular*}"}];
 
-(* Table 3: one row per N and input contract, JEDI-linear and the LVN side by side, both the
+(* Table 3: one row per N and input set, JEDI-linear and the LVN side by side, both the
    most accurate design under 100 ns. JEDI-linear uses no DSP, so only the LVN's DSPs get a
-   column; the groups each design holds are in the caption. The dagger marks the N = 150 LVN
-   designs that alkaid placed under 100 ns and Vivado does not. *)
+   column; the groups each design holds are in the caption. The dagger marks an LVN design
+   that alkaid's estimate placed under 100 ns and Vivado does not. *)
 pairLine[n_, jedi_, vn_, first_] := texLine[{If[first, ToString[n], ""], inputLabel[vn],
     foldCell[jedi], foldCell[vn],
     fixed[jedi["latency_ns"], 0],

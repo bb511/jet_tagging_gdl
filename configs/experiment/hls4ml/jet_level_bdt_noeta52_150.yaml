@@ -10,7 +10,7 @@ tags: ["hls4ml", "jet_level_bdt_noeta52", "nconst-150"]
 experiment_name: hls4ml_jet_level_bdt_noeta52_nconst150
 
 data:
-  # A row exact under the beam boost cannot see the jet rapidity, so this row is its ceiling.
+  # A row exact under the beam boost cannot see the jet pseudorapidity, so this row is its ceiling.
   exclude: [j_eta]
 
 # No group acts on the observables, so a probe would report an invariance never tested.

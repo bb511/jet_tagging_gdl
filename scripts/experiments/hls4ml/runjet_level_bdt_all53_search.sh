@@ -3,8 +3,8 @@
 # JET-LEVEL OBSERVABLES (53), BOOSTED TREES: SEARCH COMMANDS
 # ========================================================================
 # Gradient-boosted trees on the record's 53 jet-level observables,
-# standardised with the moments of its training split: the second model
-# family of the ceiling the networks are read against.
+# standardised with the mean and standard deviation of its training split:
+# the second model family of the ceiling the networks are read against.
 # The observables are computed upstream from the whole jet and never
 # transformed, so the row runs the baseline alone, labelled with the one
 # constituent count that never truncates the jet: 1 study of 200 trials.

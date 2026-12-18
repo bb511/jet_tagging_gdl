@@ -6,9 +6,9 @@
 # constituents of the top-tagging reference set (Zenodo 2603256), in the
 # baseline regime alone. One Optuna driver: one study of 100 trials of 50
 # epochs each, in a space narrowed around the optimum of the row's hls4ml
-# N = 150 study on the same features, which the campaign enqueues as the
-# first trial before any driver starts. The objective is the main run's
-# clean val/acc_best.
+# N = 150 study on the same features. Before any driver starts,
+# scripts/experiments/enqueue_hls4ml_optima.py enqueues that optimum as
+# the first trial. The objective is the main run's clean val/acc_best.
 #
 # No block sets data.features: the experiment config sets
 # [pt, etarel, phirel], the network's own columns. Trials run at

@@ -2,9 +2,8 @@
 # ========================================================================
 # LORENTZNET HYPERPARAMETER SEARCH COMMANDS
 # ========================================================================
-# One Optuna driver per constituent count: 3 studies, on the same search space
-# and the same 200-trial budget the other architectures get, so the baselines
-# stay comparable. LorentzNet embeds the symmetry rather than acquiring it, so
+# One Optuna driver per constituent count: 3 studies, on one search space and
+# the 200-trial budget of every row, so the baselines stay comparable. LorentzNet embeds the symmetry rather than acquiring it, so
 # it is searched at baseline only, never under augmentation or the SCL. The
 # objective is the main run's clean val/acc_best; the invariance metrics are
 # never tuned on, since that would select for the probe rather than for the

@@ -23,7 +23,7 @@ def nest_under(loggers: list[Logger], parent_run_id: str | None) -> None:
 
 @rank_zero_only
 def log_hyperparameters(object_dict: dict[str, Any]) -> None:
-    """Send the config, the parameter counts and the FLOP and eBOP counts to every
+    """Send the config, the parameter counts and the FLOP and EBOP counts to every
     attached logger.
 
     :param object_dict: holds ``cfg``, ``algorithm`` and ``trainer``; an evaluation adds
@@ -65,7 +65,7 @@ def _config_hparams(cfg: DictConfig, fold_idx: str | None) -> dict[str, Any]:
 
 
 def _algorithm_hparams(cfg: DictConfig, algorithm: LightningModule) -> dict[str, Any]:
-    """The algorithm's config, its parameter counts and its per-jet FLOP and eBOP
+    """The algorithm's config, its parameter counts and its per-jet FLOP and EBOP
     counts.
 
     The counts are computed at construction, so they are read off the module, not the

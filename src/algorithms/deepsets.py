@@ -1,11 +1,8 @@
 """Permutation-invariant DeepSets classifiers for jets (arXiv:1703.06114).
 
-``DeepSetsNet`` is the configurable DeepSets row. ``JEDILinearNet`` (jedi_linear.py) is
-JEDI-linear (arXiv:2508.15468) in float: DeepSets with one permutation-equivariant
-context layer in its per-constituent network.
-
-Either network can also read ``JetMoments`` as jet-level inputs beside its pooled
-vector: the shift-invariant angular moments that the vector-neuron row multiplies.
+``DeepSetsNet``, like ``JEDILinearNet`` of jedi_linear.py, can also read ``JetMoments``
+as jet-level inputs beside its pooled vector: the shift-invariant angular moments that
+the vector neurons' forms and tensor invariants compute with learned weights.
 """
 
 import torch
@@ -61,8 +58,8 @@ class DeepSetsNet(nn.Module):
         _check_deepsets_options(aggregation, moments, moments_only, phi_layers)
         self.aggregation = aggregation
         self.moments_only = moments_only
-        # A plain attribute under "none", so that the network keeps the state-dict keys
-        # and the random draws it had before the moments existed.
+        # A plain attribute under "none", so that without moments the network keeps its
+        # state-dict keys and its random draws, and its checkpoints load.
         self.moments = None if moments == "none" else JetMoments(moments)
         if not moments_only:
             self.phi = _dense([in_dim, *phi_layers], final_activation=True)

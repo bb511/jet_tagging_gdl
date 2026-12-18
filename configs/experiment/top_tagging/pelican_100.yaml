@@ -29,7 +29,7 @@ algorithm:
   n_message: 60 # num_channels_m of config/48k.yaml
   n_hidden: 35 # num_channels_2to2 of config/48k.yaml
   dropout: 0.01
-  # The training jets' mean multiplicity at N = 100, 49.01 (2026-10-09), plus the two beams.
+  # Mean real multiplicity 49.01 of the training jets plus the two beams.
   nbar: 51.0
   n_chunks: 2
   optimizer:

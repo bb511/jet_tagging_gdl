@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # There is no checkpoints/: checkpoints live under each run's own output dir.
-for folder in data logs outputs results; do
+for folder in data logs results; do
     if [ -d "$folder" ]; then
         echo "Folder already exists: $folder"
     else
@@ -20,7 +20,7 @@ for folder in data logs outputs results; do
 done
 
 # Never replace an existing .env: it may already point RES_DIR at a scratch
-# filesystem, and the next run would fill the home directory with checkpoints.
+# filesystem, and the next run would write its checkpoints elsewhere.
 env_file=".env"
 if [ -e "$env_file" ]; then
     echo
@@ -29,17 +29,15 @@ if [ -e "$env_file" ]; then
     exit 0
 fi
 
-# MLFLOW_ALLOW_FILE_STORE: mlflow 3 refuses the file: tracking store that
-# configs/logger/mlflow.yaml points at without it. HF_HUB_CACHE holds the 3.1 GB
-# record snapshot (huggingface_hub reads it at import; the loader's normalised
-# per-nconstituents caches are separate and land in data/hf/nconst_<N>/). On a
-# machine with a hub cache already, point it there rather than downloading twice.
+# mlflow 3 opens the file store of configs/logger/mlflow.yaml only with
+# MLFLOW_ALLOW_FILE_STORE. HF_HUB_CACHE, read by huggingface_hub at import, holds the
+# 3.1 GB record snapshot; point it at an existing hub cache to avoid a second download.
+# The loader's normalised caches go to data/hf/nconst_<N>/ apart from it.
 cat > "$env_file" << EOL
 PROJECT_ROOT="."
 RES_DIR="." # set to the desired location, then run scripts/symbolink.sh
 DATA_DIR="\${RES_DIR}/data"
 LOG_DIR="\${RES_DIR}/logs"
-OUTPUT_DIR="\${RES_DIR}/outputs"
 RESULTS_DIR="\${RES_DIR}/results"
 HF_HUB_CACHE="\${RES_DIR}/data/hf_hub"
 MLFLOW_ALLOW_FILE_STORE="true"

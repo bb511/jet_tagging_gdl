@@ -1,6 +1,6 @@
 """Custom transformer matching the reference JetFormer (arXiv:2601.17215).
 
-Unlike a standard Transformer, this has bias-free Q/K/V projs, a pre-activation FFN
+Unlike a standard Transformer, it has bias-free Q/K/V projections, a pre-activation FFN
 (norm -> activation -> linear, not linear -> activation) with bias-free linears and a
 x2 expansion, dropout on the residual stream after each block rather than on the branch,
 no padding mask, no norm after the embedding, and a learned CLS token read out through
@@ -9,11 +9,10 @@ one norm and one linear layer.
 Divergences from the reference:
 
 * The reference registers a BatchNorm1d or LayerNorm over the flattened (N + 1)^2
-  attention-score matrix that is never actually used. We leave it out.
+  attention-score matrix but never uses it; it is left out.
 * The network returns logits, where the reference returns log-probabilities; the
   cross-entropy loss applies the same log-softmax, so the objective is the same.
-* Every norm is a layer norm where the reference's search fixed batch norm, and the
-  search space differs.
+* Every norm is a layer norm where the reference's search fixed batch norm.
 """
 
 import torch
@@ -44,7 +43,8 @@ class JetFormerAttention(nn.Module):
         self.out = nn.Linear(dim, dim, bias=True)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Attend over the tokens of a (jets, tokens, channels) batch and add result."""
+        """Attend over the tokens of a (jets, tokens, channels) batch and add the
+        result."""
         B, N, _ = x.shape
         h = self.norm(x)
 

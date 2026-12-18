@@ -4,9 +4,10 @@ The network, its quantisers and its training are those of Table II of arXiv:2508
 (``get_gnn`` and ``get_model`` of github.com/calad0i/JEDI-linear at 48032802, with
 ``configs/sweep-n16-f3.yaml``): every layer a dense layer with batch normalisation
 folded in, no mask, no output quantiser, the two pools scaled by powers of two, and
-every datalane quantised per slot and feature. The one deviation is the floor
-``WEIGHT_I_MIN`` on the integer bits of every weight and bias, which keeps alkaid's
-emulation exact (the error found on 2026-10-10).
+every datalane quantised per slot and feature. It departs from that code twice: the
+floor ``WEIGHT_I_MIN`` on the integer bits of every weight and bias keeps alkaid's
+emulation exact, and the learning rate is stepped per batch where theirs is set per
+epoch.
 
 Under ``inputs: standardised`` the port reads, as theirs does, the rows standardised by
 the mean and standard deviation of every jet and slot of the pooled training and
@@ -60,7 +61,7 @@ def _quantiser_scopes(per_slot: bool) -> list:
     floor on the integer bits of every weight and bias.
 
     :param per_slot: one width per slot and feature of every datalane; False shares the
-        widths across the slots, their ``gnn_uq1``.
+        widths across the slots, as the published code's ``gnn_uq1`` does.
     """
     l1 = MonoL1(BITS_L1)
     kbi = dict(default_q_type="kbi", b0=INITIAL_BITS, i0=0, fr=l1, ir=l1)

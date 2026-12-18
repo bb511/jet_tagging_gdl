@@ -16,7 +16,7 @@ num_blocks: 1
 vector_channels: 16
 scalar_channels: 64
 invariants: 16
-tensor_invariants: 2 # three-point correlators of three kinds; 0 builds none
+tensor_invariants: 2 # correlators of two and three points, of three kinds; 0 builds none
 stream_channels: 16 # per-constituent stream; 0 builds none
 mlp_layers: 2
 gate: true # false: the mixed vectors need not wait for the scalar MLP
@@ -24,6 +24,7 @@ head_layers: [64, 32]
 dropout: 0.0
 units: 20.0 # GeV per unit of p_T, the L-GATr-slim and LLoCa scale; never searched
 axis_offset: false
+pairs: false # true: the pair branch, a network over pairs of the 16 hardest constituents
 
 optimizer:
   _target_: torch.optim.AdamW

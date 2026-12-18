@@ -3,9 +3,9 @@
 The port (vector_neurons_hgq.py) differs from ``VectorNeuronsClassifier`` in
 four places, which the copy absorbs so that in eval mode both give the same logits:
 
-- p_T is counted in 16 GeV rather than in the float network's units, so every
-  batch-normalised input of degree d in p is scaled by lambda^d, lambda the ratio of
-  the units;
+- p_T is counted in the port's units rather than in the float network's, so every
+  batch-normalised input of degree d in p is scaled by lambda^d, with lambda the float
+  units over the port's;
 - the multiplicity enters as the count n rather than n / N, scaled by N;
 - the first block reads [p_1..p_N, f_1..f_N] where torch's ``r.flatten(1)`` interleaves
   p_1, f_1, p_2, f_2, ...;
@@ -14,10 +14,10 @@ four places, which the copy absorbs so that in eval mode both give the same logi
 
 A batch normalisation that reads a channel scaled by s keeps its output if its running
 mean becomes s * mean and its running variance s^2 (var + eps_torch) - eps_keras.
-A port built under ``fold_norm`` has no batch normalisation: each, in eval mode the map
-y = a x + t per channel with a = gamma / sqrt(var + eps) and t = beta - a mean on those
-statistics, is folded into the dense layer z = W^T y + b that reads it, whose kernel
-becomes diag(a) W and whose bias b + W^T t.
+A port built under ``fold_norm`` has no batch normalisation. In eval mode each computes
+y = a x + t per channel, with a = gamma / sqrt(var + eps) and t = beta - a mean on those
+statistics, and is folded into the dense layer z = W^T y + b that reads it: its kernel
+becomes diag(a) W and its bias b + W^T t.
 Vectors are stored components first in the port, so every channel mixing becomes the
 transposed weight.
 """
@@ -60,10 +60,12 @@ ARCHITECTURE_KEYS = (
     "dropout",
     "units",
     "axis_offset",
+    "pairs",
 )
 # The keys that a checkpoint written before they existed lacks, at the values its
-# network was built with.
-LEGACY_DEFAULTS = {"mlp_layers": 2, "gate": True, "axis_offset": False}
+# network was built with. The port has no pair branch: its hyperparameters lack the
+# key and so read pairs as False, and the copy refuses a float network with one.
+LEGACY_DEFAULTS = {"mlp_layers": 2, "gate": True, "axis_offset": False, "pairs": False}
 # A segment of degree COUNT holds the multiplicity, scaled by N rather than by lambda^d.
 COUNT = None
 # A batch-normalised segment: its width and its degree in p.
@@ -305,7 +307,8 @@ def _copy_stream(
 def _copy_tensors(model: keras.Model, tensors: TensorInvariants) -> None:
     """Copy the left, right and stacked rank weights of the tensor invariants."""
     _copy_forms(model, tensors, "tensors")
-    # (3, K, N) to (N, 3K): the port's channel w K + k holds C, D or E for w = 0, 1, 2.
+    # (3, K, N) to (N, 3K): the port's channel w K + k holds the weights of M, M' or
+    # M'' for w = 0, 1, 2.
     weight = _numpy(tensors.weight)
     kernel = weight.reshape(-1, weight.shape[-1]).T
     model.get_layer("tensors_mix").kernel.assign(kernel)

@@ -1,8 +1,8 @@
 """Export candidate jets of the hls4ml test split and their copies under the four groups
 at fixed, representative draws, for the panels of Figure 1 of the paper.
 
-Run from the repository root on olgpu with PYTHONPATH=. (the record's loader cache is
-read through the datamodule, so the HF snapshot must be in HF_HUB_CACHE). Writes
+Run from the repository root with PYTHONPATH=. (the record's loader cache is read
+through the datamodule, so the HF snapshot must be in HF_HUB_CACHE). Writes
 <out>/fig1_candidates.csv, one row per real constituent and group (GeV, radians, the
 transformed columns as the repository's transforms rewrite them), and
 <out>/fig1_draws.json with the draws and the selection. --pre-so2-deg and --pre-boost
@@ -67,7 +67,10 @@ def boost_matrix(axis: list[float], xi: float) -> torch.Tensor:
 def jet_axes(batch, names, scales) -> torch.Tensor:
     """Unit vectors along each jet's momentum, shape (B, 3)."""
     p = torch.stack(
-        [batch[..., feature_index(names, c)] * get_norm_scale(scales, c) for c in ("px", "py", "pz")],
+        [
+            batch[..., feature_index(names, c)] * get_norm_scale(scales, c)
+            for c in ("px", "py", "pz")
+        ],
         dim=-1,
     ).sum(dim=1)
     return (p / p.norm(dim=1, keepdim=True)).to(torch.float64)
@@ -120,8 +123,8 @@ def axis_angles(x, names, scales) -> tuple[torch.Tensor, torch.Tensor]:
 
 
 def select_candidates(labels, mult, axis, args) -> list[tuple[int, str]]:
-    """The requested test indices, or *per_class* indices per requested class inside
-    the multiplicity, eta and phi windows."""
+    """The requested test indices, or *per_class* indices per requested class inside the
+    multiplicity, eta and phi windows."""
     if args.test_indices:
         return [(i, CLASS_NAMES[int(labels[i])]) for i in args.test_indices]
     rng = np.random.default_rng(args.seed)
@@ -151,7 +154,13 @@ def rows_of(batch, group, names, scales, picks) -> list[dict]:
     for j, (index, name) in enumerate(picks):
         for slot in torch.nonzero(columns["pt"][j] > 0).squeeze(1).tolist():
             rows.append(
-                {"candidate": j, "class": name, "test_index": index, "group": group, "slot": slot}
+                {
+                    "candidate": j,
+                    "class": name,
+                    "test_index": index,
+                    "group": group,
+                    "slot": slot,
+                }
                 | {c: float(columns[c][j, slot]) for c in OUT_COLUMNS}
             )
     return rows
@@ -188,7 +197,9 @@ def main() -> None:
         rot = rotation_matrix([0.0, 0.0, 1.0], math.radians(args.pre_so2_deg))
         batch = apply_to_all(batch, rot, names, scales)
     if args.pre_boost:
-        batch = apply_to_all(batch, boost_matrix([0.0, 0.0, 1.0], args.pre_boost), names, scales)
+        batch = apply_to_all(
+            batch, boost_matrix([0.0, 0.0, 1.0], args.pre_boost), names, scales
+        )
 
     rows = rows_of(batch, "none", names, scales, picks)
     for group, mats in group_matrices(batch, names, scales, args).items():
@@ -201,7 +212,11 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(rows)
     shown = axis_angles(batch, names, scales)
-    iso = iso_axes(jet_axes(batch, names, scales), args.iso_tilt_deg) if args.iso_axis == "jet" else None
+    iso = (
+        iso_axes(jet_axes(batch, names, scales), args.iso_tilt_deg)
+        if args.iso_axis == "jet"
+        else None
+    )
     selection = {
         "split": "test",
         "nconstituents": 150,
@@ -226,7 +241,9 @@ def main() -> None:
                 "axis_phi_deg": math.degrees(float(axis[1][i])),
                 "shown_axis_eta": float(shown[0][j]),
                 "shown_axis_phi_deg": math.degrees(float(shown[1][j])),
-                "iso_axis": iso[j].tolist() if iso is not None else DRAWS["lorentz_iso"]["axis"],
+                "iso_axis": iso[j].tolist()
+                if iso is not None
+                else DRAWS["lorentz_iso"]["axis"],
             }
             for j, (i, name) in enumerate(picks)
         ],

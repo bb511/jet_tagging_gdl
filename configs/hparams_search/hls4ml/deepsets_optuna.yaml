@@ -10,7 +10,7 @@ hydra:
     study_name: deepsets_nconst${data.nconstituents}_${data.method}_${data.augmentation_scheme}
     n_trials: 200
 
-    # phi and rho widths span the compact nconst=8 pair to beyond the tuned nconst=16 one.
+    # phi and rho widths run from [16,16] and [16] to beyond the experiment configs' starting points.
     params:
       algorithm.phi_layers: choice([16,16], [32,32], [32,32,32], [64,32,32], [64,64,32], [64,64,64], [128,64,32])
       algorithm.rho_layers: choice([16], [32], [32,16], [32,32,16], [64,32])

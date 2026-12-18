@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,7 +10,13 @@ from torch import nn
 
 from src.algorithms import _param_groups
 from src.algorithms.bdt import BoostedTrees, BoostedTreesClassifier
-from src.algorithms.components.geometry import _form, _form_matrix, _unit_lift
+from src.algorithms.components.geometry import (
+    _form,
+    _form_matrix,
+    _relative_angles,
+    _sort_by_pt,
+    _unit_lift,
+)
 from src.algorithms.components.mlp import _dense
 from src.algorithms.components.moments import PT_UNIT_GEV, RANK_CUTS, JetMoments
 from src.algorithms.components.pooling import AGGREGATIONS, _masked_pool
@@ -18,7 +25,16 @@ from src.algorithms.jedi_linear import JEDILinearNet
 from src.algorithms.pelican import LinEq2to2
 from src.algorithms.utils.bitops import BitOps, count_ebops
 from src.algorithms.utils.flops import count_flops
-from src.algorithms.vector_neurons import TensorInvariants, VectorNeuronsClassifier
+from src.algorithms.utils.vector_neurons_port import load_float_network
+from src.algorithms.vector_neurons import (
+    FormInvariants,
+    Stream,
+    TensorInvariants,
+    VectorNeuronsClassifier,
+    _blocks,
+    _first_width,
+    _pair_kinematics,
+)
 from src.data.components.augmentation import make_transform
 from src.data.hls4ml_jet_level_datamodule import JetLevelDataModule
 from src.symmetry import CLASS_NAMES_OF, GROUPS
@@ -33,6 +49,7 @@ from tests.conftest import (
     RECORD_COLUMNS,
     StubDataModule,
     algorithm,
+    algorithm_yaml,
     attach,
     cylindrical_jets,
     exact_network,
@@ -42,7 +59,7 @@ from tests.conftest import (
     with_random_gates,
 )
 
-# The exact probe groups of each embedded and moment row, the table of CLAUDE.md.
+# The probe groups each embedded and moment row holds exactly.
 EXACT_GROUPS = {
     **dict.fromkeys(
         ("lorentznet", "pelican_lorentz", "lgatr_slim_lorentz", "lloca_lorentz"), GROUPS
@@ -263,10 +280,10 @@ def _shift(row: str, group: str) -> float:
 )
 def test_each_embedded_row_holds_exactly_its_probe_groups(row: str, group: str) -> None:
     # The exact groups sit at the float32 rounding of the batch and the transform
-    # matrices, 1e-8 to 1e-7. At initialisation the broken groups of PELICAN and
-    # L-GATr-slim shift the logits by 1e-5 to 1e-3, those of LLoCa and the vector
-    # neurons by 0.1 to 4 times the largest logit and those of the moment rows by 7e-3
-    # to 1.6 times: read against the SO(2) shift of the same network, not a fixed bar.
+    # matrices. At initialisation a broken group shifts the logits by anything from
+    # 1e-5 of the largest (PELICAN, L-GATr-slim) to several times it (LLoCa, the vector
+    # neurons), so it is read against the SO(2) shift of the same network, not a fixed
+    # bar.
     if group in EXACT_GROUPS[row]:
         assert _shift(row, group) < (1e-6 if row in READS else 1e-4)
     else:
@@ -493,9 +510,10 @@ def _assert_committed(
 def test_without_moments_the_parents_keep_their_committed_draws(
     aggregation: str,
 ) -> None:
-    # The networks the DeepSets and JEDI-linear finals hold, rebuilt from their dense
-    # stacks in the committed order from the same seed, and their forward passes
-    # written out: under moments="none" the moments are a plain attribute.
+    # Under moments="none" the moments are a plain attribute, so DeepSets and
+    # JEDI-linear keep the keys and the random draws of their dense stacks, built in the
+    # same order from the same seed, and their trained checkpoints still load. The
+    # forward passes are written out.
     x = cylindrical_jets()
     real = x.abs().sum(dim=-1, keepdim=True) > 0
     kwargs = dict(in_dim=3, out_dim=5, aggregation=aggregation)
@@ -523,6 +541,44 @@ def test_without_moments_the_parents_keep_their_committed_draws(
         return stacks["head"](pool(stacks["shared"](h)))
 
     _assert_committed(jedi, stacks, committed, x)
+
+
+def test_without_pairs_the_vn_keeps_its_committed_draws() -> None:
+    # Without pairs the vn network keeps the keys and the random draws of its parts,
+    # built in the same order from the same seed, so its trained checkpoints still load.
+    # Its head, written out, reads the scalars, the readout forms and the context alone.
+    x = cylindrical_jets()
+    widths = dict(vector_channels=8, scalar_channels=16, invariants=4)
+    torch.manual_seed(0)
+    net = VectorNeuronsClassifier(
+        8, [16], num_blocks=2, tensor_invariants=2, stream_channels=4, **widths
+    )
+    torch.manual_seed(0)
+    first = _first_width(8, 4, 2, False)
+    stacks = {
+        "stream": Stream(4),
+        "tensors": TensorInvariants(8, 2),
+        "blocks": _blocks(8, first, 2, dropout=0.0, mlp_layers=2, gate=True, **widths),
+        "readout": FormInvariants(8, 4),
+        "head_norm": nn.BatchNorm1d(29),
+        "head": _dense([29, 16, 5], False),
+    }
+    nn.ModuleDict(stacks).double().eval()
+
+    def committed(x: torch.Tensor) -> torch.Tensor:
+        x = _sort_by_pt(x)
+        p = x[..., 0] / 20.0
+        unit = _unit_lift(*_relative_angles(x))
+        u = p.unsqueeze(-1) * unit
+        keep = (p != 0.0).unsqueeze(-1).to(p.dtype)
+        c = keep.sum(dim=1) / 8
+        v, s = u, net._first_scalars(u, unit, p, keep, None)
+        for block in stacks["blocks"]:
+            v, s = block(v, s, c)
+        read = torch.cat([s, stacks["readout"](v), c], dim=-1)
+        return stacks["head"](stacks["head_norm"](read))
+
+    _assert_committed(net.double().eval(), stacks, committed, x)
 
 
 def _moment_jets(pt_max: float = 300.0) -> torch.Tensor:
@@ -670,6 +726,78 @@ def test_the_vn_axis_offset_reads_the_leader_and_moves_with_the_jet() -> None:
     assert torch.equal(seen[0][:, s_in - 2 : s_in], leader[:, 3:5])
     assert torch.allclose(logits_shifted, logits, rtol=0.0, atol=1e-10)
     assert not torch.allclose(logits_moved, logits, rtol=0.0, atol=1e-6)
+
+
+def test_the_vn_pair_kinematics_are_their_definitions() -> None:
+    # Three slots, the last padded: one real pair, (0, 1), whose d_phi crosses the wrap.
+    rows = [[50.0, 0.3, 3.0], [20.0, -0.1, -3.1], [0.0, 0.0, 0.0]]
+    x = torch.tensor([rows], dtype=torch.float64)
+    d_eta, d_phi = 0.3 + 0.1, 3.0 + 3.1 - 2 * math.pi
+    delta = math.hypot(d_eta, d_phi)
+    m2 = 2 * 50.0 * 20.0 * (math.cosh(d_eta) - math.cos(d_phi))
+
+    kinematics, keep = _pair_kinematics(x)
+
+    expected = torch.tensor([delta, 20.0 * delta, 20.0 / 70.0, m2], dtype=torch.float64)
+    assert torch.allclose(kinematics[0, 0], expected, rtol=1e-12)
+    assert keep.flatten().tolist() == [1.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("group", ["so2", "lorentz"])
+def test_the_vn_pair_network_keeps_the_exact_groups_of_vn(group: str) -> None:
+    # Eighteen real constituents of twenty slots, shuffled after the transform, so that
+    # the pairs are those of the 16 hardest only if the rows are sorted first. The pair
+    # network's sums are held to the bar of the logits too, since a head that read them
+    # faintly would leave the logits exact.
+    torch.manual_seed(0)
+    module = with_random_gates(algorithm("vn", 20, pairs=True).eval().double())
+    attach(module, StubDataModule(PT_ETA_PHI))
+    batch = record_jets(8, 20, 18)
+    torch.manual_seed(1)
+    transform = make_transform(group, RECORD_COLUMNS, None, 2.0)
+    transformed = transform(batch)[:, torch.randperm(20)]
+    sums = []
+    module.net.pairs.register_forward_hook(lambda _, __, out: sums.append(out))
+
+    with torch.no_grad():
+        logits, moved = module(batch), module(transformed)
+    clean, shifted = sums
+
+    assert (logits - moved).abs().max() < 1e-6 * logits.abs().max()
+    assert (clean - shifted).abs().max() < 1e-6 * clean.abs().max()
+
+
+def test_the_vn_pair_network_ignores_the_order_and_a_padded_slot() -> None:
+    # The padded test of every row with the pair branch on, the rows reversed so that
+    # the padded slots come first.
+    narrow, wide = (algorithm("vn", n, pairs=True).eval() for n in (8, 9))
+    with_random_gates(narrow)
+    wide.load_state_dict(_widened_vn(narrow.state_dict(), wide.state_dict()))
+    batch = cylindrical_jets(4, 8, 6).float()
+    padded = torch.cat([batch, torch.zeros(4, 1, 3)], dim=1).flip(1)
+
+    with torch.no_grad():
+        assert torch.allclose(narrow(batch), wide(padded), atol=1e-5)
+
+
+def _saved(row: nn.Module, path: Path, *dropped: str) -> Path:
+    hparams = {k: v for k, v in row.hparams.items() if k not in dropped}
+    torch.save({"hyper_parameters": hparams, "state_dict": row.state_dict()}, path)
+    return path
+
+
+def test_the_quantised_port_reads_an_older_vn_as_pairless_and_refuses_pairs(
+    tmp_path: Path,
+) -> None:
+    # vn_hgq has no pair branch to copy into. Its config lacks the key, as the
+    # hyperparameters of a checkpoint written before the key existed do.
+    port = algorithm_yaml("vn_hgq")
+    older = _saved(algorithm("vn"), tmp_path / "older.ckpt", "pairs")
+    paired = _saved(algorithm("vn", pairs=True), tmp_path / "paired.ckpt")
+
+    assert load_float_network(older, like=port).pairs is None
+    with pytest.raises(ValueError, match="pairs True vs False"):
+        load_float_network(paired, like=port)
 
 
 def _tree_jets() -> tuple[torch.Tensor, torch.Tensor]:

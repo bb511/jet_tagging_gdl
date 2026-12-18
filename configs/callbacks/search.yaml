@@ -1,6 +1,6 @@
 # @package callbacks
 
-# Lightning's built-ins alone: a trial draws no plots and writes no results row.
+# Lightning's built-ins alone: a trial draws no plots.
 defaults:
   - util@model_checkpoint: model_checkpoint
   - util@early_stopping: early_stopping

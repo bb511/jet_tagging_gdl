@@ -1,30 +1,34 @@
 """Vector neurons (arXiv:2104.12229) on the lifts of (p_T, eta, phi).
 
-Exact under the Euclidean group of the (eta, phi) plane.
-
-Each constituent is lifted to u = p (1, eta, phi, eta^2 + phi^2).
-The p is p_T in GeV and the angles measured from the leading constituent.
-A translation of the plane acts on the lift by a fixed matrix T, a rotation about the
-origin by an orthogonal matrix on (eta, phi).
+Each constituent is lifted to u = p (1, eta, phi, eta^2 + phi^2), with p its p_T in
+units of ``units`` GeV and the angles measured from the leading constituent.
+A translation of the (eta, phi) plane acts on the lift by a fixed matrix T, a rotation
+about the origin by an orthogonal matrix on (eta, phi).
 Every layer mixes the vector channels with one weight matrix shared by the four
-components, and the only other operations on a vector are B and a scalar gate per
-channel. The forms and the first components, weighted sums of p, are invariant.
+components, and the only other operations on a vector are the form B, which gives
+B(u_i, u_j) = p_i p_j dR_ij^2 on two lifts, and a scalar gate per channel. The forms and
+the first components, weighted sums of p, are invariant.
 
-Batches must be de-normalised before they reach this module!!
+Batches must be de-normalised before they reach this module.
 
 Symmetry. The logits are exact under shifts of eta and phi, the reflections eta -> -eta
 and phi -> -phi, rotations of the plane about any point and any permutation of the
 constituents. A rotation about the beam shifts every phi, and a boost along it every eta
 of a massless constituent.
-Under the axis offset the leader's eta and phi from the full jet's axis are two more
-scalars: a shift of the jet and its axis together leaves them alone, a rotation of the
-plane does not.
+Under the axis offset the leader's etarel and phirel are two more scalars, measured from
+the full jet's axis under data.full_axis=true. A rotation about the beam leaves them
+alone; a boost along it moves etarel through the jet's mass, and a rotation of the plane
+turns both.
+Under the pair branch the logits keep the shifts and the reflections but not the
+rotations of the plane, since its m^2 weighs the differences of eta and phi unequally.
 
-The tensor invariants are three-point correlators built in O(N) from rank-2 tensors, as
-energy flow moments are (arXiv:1911.04491): the beta = 2 energy flow polynomials of the
-two-edge path, the doubled edge and the triangle, with learned weights per rank in place
-of the uniform sum.
+The tensor invariants are correlators of two and three points, built in O(N) from rank-2
+tensors as energy flow moments are (arXiv:1911.04491): the beta = 2 energy flow
+polynomials of the two-edge path, the doubled edge and the triangle, with learned
+weights per rank in place of the uniform sum.
 """
+
+import math
 
 import torch
 import torch.nn.functional as F
@@ -41,13 +45,20 @@ from src.algorithms.components.geometry import (
 from src.algorithms.components.mlp import _dense
 
 RANK_SCALARS = 2
+# The pair branch reads the pairs of the 16 hardest constituents, 120 at every N >= 16,
+# through two layers of 32 channels.
+PAIR_CONSTITUENTS = 16
+PAIR_CHANNELS = 32
+# The smallest argument of each logarithm and of z's denominator, as in ParT's reference
+# code (arXiv:2202.03772).
+PAIR_FLOOR = 1e-8
 
 
 class ChannelLinear(nn.Module):
     """Mix the vector channels with one weight matrix shared by the four components.
 
-    The four components pertain to the lifted inputs. No bias, since a constant vector
-    would not transform.
+    The four components are those of the lift. No bias, since a constant vector would
+    not transform.
     """
 
     def __init__(self, c_in: int, c_out: int) -> None:
@@ -83,9 +94,9 @@ class ChannelGate(nn.Module):
     def __init__(self, scalars: int, channels: int) -> None:
         super().__init__()
         self.linear = nn.Linear(scalars, channels)
-        # Every gate starts at exactly 1/2. If one starts near zero then it stays there.
-        # The first block has no residual and the forms after it are quadratic in the
-        # vectors: their gradient vanishes with the vectors.
+        # Every gate starts at exactly 1/2, since one that starts near zero stays there:
+        # the first block has no residual and the forms after it are quadratic in the
+        # vectors, so their gradient vanishes with the vectors.
         nn.init.zeros_(self.linear.weight)
         nn.init.zeros_(self.linear.bias)
 
@@ -158,8 +169,8 @@ class EquivariantBlock(nn.Module):
 class Stream(nn.Module):
     """JEDI-linear's per-constituent network (arXiv:2508.15468) with one context layer.
 
-    This acts over the scalars. Both pools are sums over the real ranks, which need no
-    per-jet division.
+    It acts on the scalars of the ranks. Both pools are sums over the real ranks, which
+    need no per-jet division.
     """
 
     def __init__(self, channels: int) -> None:
@@ -180,15 +191,63 @@ class Stream(nn.Module):
         return (keep * F.relu(self.local(e) + self.context(pooled))).sum(dim=1)
 
 
+def _pair_kinematics(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return Delta, k_T, z and m^2 of the pairs i < j of the rows *x*, and a mask.
+
+    *x* is (jets, n, 3 or more), [p_T GeV, eta, phi]. The features are (jets, P, 4) and
+    the mask (jets, P, 1), one on a pair of real constituents, with P = n (n - 1) / 2.
+    """
+    pt, eta, phi = x[..., :3].unbind(dim=-1)
+    i, j = torch.triu_indices(x.shape[1], x.shape[1], 1, device=x.device)
+    d_eta = eta[:, i] - eta[:, j]
+    d_phi = (phi[:, i] - phi[:, j] + math.pi) % (2 * math.pi) - math.pi
+    delta = (d_eta**2 + d_phi**2).sqrt()
+    soft = torch.minimum(pt[:, i], pt[:, j])
+    z = soft / (pt[:, i] + pt[:, j]).clamp_min(PAIR_FLOOR)
+    # 2 p_i p_j (cosh d_eta - cos d_phi), rewritten so as not to cancel at small angles.
+    m2 = 4 * pt[:, i] * pt[:, j] * ((d_eta / 2).sinh() ** 2 + (d_phi / 2).sin() ** 2)
+    keep = (soft > 0).unsqueeze(-1).to(x.dtype)
+    return torch.stack([delta, soft * delta, z, m2], dim=-1), keep
+
+
+class PairNetwork(nn.Module):
+    """A network shared by the pairs of the hardest constituents, summed over the real
+    pairs.
+
+    It reads the rows [p_T GeV, eta, phi] of the constituents and computes from each
+    pair the features of ParT (arXiv:2202.03772) for massless constituents: the
+    logarithms of Delta, k_T, z and m^2, where Delta^2 = d_eta^2 + d_phi^2,
+    k_T = min(p_i, p_j) Delta, z = min(p_i, p_j) / (p_i + p_j) and
+    m^2 = 2 p_i p_j (cosh d_eta - cos d_phi). They depend on p_T, d_eta and d_phi
+    alone, which a rotation about the beam leaves
+    unchanged, and a boost along it too for massless constituents.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.norm = nn.BatchNorm1d(4)
+        self.mlp = _dense([4, PAIR_CHANNELS, PAIR_CHANNELS], final_activation=True)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Map the (jets, N, 3 or more) rows [p_T GeV, eta, phi], sorted by p_T, to
+        (jets, PAIR_CHANNELS)."""
+        kinematics, keep = _pair_kinematics(x[:, :PAIR_CONSTITUENTS])
+        # Zero, not log(PAIR_FLOOR), for a pair with a padded constituent, so that the
+        # padded pairs do not dominate the batch statistics.
+        f = keep * kinematics.clamp_min(PAIR_FLOOR).log()
+        normed = self.norm(f.flatten(0, 1)).unflatten(0, f.shape[:2])
+        return (keep * self.mlp(normed)).sum(dim=1)
+
+
 class TensorInvariants(nn.Module):
-    """Three kinds of three-point correlators from the rank-2 tensors."""
+    """Correlators of two and three points from the rank-2 tensors."""
 
     def __init__(self, nconstituents: int, invariants: int) -> None:
         super().__init__()
         self.left = ChannelLinear(nconstituents, invariants)
         self.right = ChannelLinear(nconstituents, invariants)
         bound = nconstituents**-0.5
-        # C, D and E stacked: (3, K, N).
+        # The rank weights of M, M' and M'', stacked: (3, K, N).
         weight = torch.empty(3, invariants, nconstituents).uniform_(-bound, bound)
         self.weight = nn.Parameter(weight)
         self.register_buffer("metric", _form_matrix(), persistent=False)
@@ -258,10 +317,12 @@ class VectorNeuronsClassifier(nn.Module):
     :param dropout: dropout rate in front of each linear layer of the scalar MLPs and of
         the head; it never touches a vector.
     :param units: GeV per unit of p_T, 20 as in the L-GATr-slim and LLoCa rows.
-    :param axis_offset: read two more columns, eta and phi measured from the full jet's
-        axis, and give the first block the leader's two as scalars.
-    :param n_class: classes, read off the scalars, the readout invariants and the
-        context.
+    :param axis_offset: read two more columns, etarel and phirel, and give the first
+        block the leader's two as scalars.
+    :param pairs: give the head the sums of a network over the pairs of the
+        PAIR_CONSTITUENTS hardest constituents, :class:`PairNetwork`.
+    :param n_class: classes, read off the scalars, the pair branch's sums if any, the
+        readout invariants and the context.
     """
 
     def __init__(
@@ -279,6 +340,7 @@ class VectorNeuronsClassifier(nn.Module):
         dropout: float = 0.0,
         units: float = 20.0,
         axis_offset: bool = False,
+        pairs: bool = False,
         n_class: int = 5,
     ) -> None:
         super().__init__()
@@ -301,7 +363,9 @@ class VectorNeuronsClassifier(nn.Module):
             gate=gate,
         )
         self.readout = FormInvariants(vector_channels, invariants)
-        width = scalar_channels + self.readout.width + 1
+        self.pairs = PairNetwork() if pairs else None
+        pair_width = PAIR_CHANNELS if pairs else 0
+        width = scalar_channels + pair_width + self.readout.width + 1
         self.head_norm = nn.BatchNorm1d(width)
         self.head = _dense([width, *head_layers, n_class], False, dropout)
 
@@ -319,8 +383,8 @@ class VectorNeuronsClassifier(nn.Module):
         :param unit: (jets, N, 4) the lifts at unit p_T.
         :param p: (jets, N) p_T in units.
         :param keep: (jets, N, 1), one on a real rank and zero on a padded one.
-        :param offset: (jets, 2) the leader's eta and phi from the full jet's axis, None
-            without the axis offset.
+        :param offset: (jets, 2) the leader's etarel and phirel, None without the axis
+            offset.
         """
         jet = u.sum(dim=1, keepdim=True)
         r = torch.stack([p, _form(u, jet, self.metric)], dim=-1)
@@ -335,7 +399,7 @@ class VectorNeuronsClassifier(nn.Module):
 
         :param x: (jets, constituents, 3) rows [p_T GeV, eta, phi], with padded
             constituents as all-zero rows. Under the axis offset the rows are 5 wide,
-            with eta and phi from the full jet's axis behind them.
+            with etarel and phirel behind them.
         :return: (jets, n_class) logits.
         """
         x = _sort_by_pt(x)
@@ -349,14 +413,15 @@ class VectorNeuronsClassifier(nn.Module):
         v, s = u, self._first_scalars(u, unit, p, keep, offset)
         for block in self.blocks:
             v, s = block(v, s, c)
-        return self.head(self.head_norm(torch.cat([s, self.readout(v), c], dim=-1)))
+        pairs = [] if self.pairs is None else [self.pairs(x)]
+        read = torch.cat([s, *pairs, self.readout(v), c], dim=-1)
+        return self.head(self.head_norm(read))
 
 
 class VectorNeurons(DenormalisedModule):
     """Jet tagger built on vector neurons (arXiv:2104.12229).
 
-    The inputs are lifted from (p_T, eta, phi) to own 4-vectors, exact under the
-    Euclidean group of the (eta, phi) plane.
+    Each constituent's (p_T, eta, phi) is lifted to a 4-vector.
     """
 
     # Absolute angles: the network measures them from its leading constituent itself.
@@ -376,6 +441,7 @@ class VectorNeurons(DenormalisedModule):
         dropout: float = 0.0,
         units: float = 20.0,
         axis_offset: bool = False,
+        pairs: bool = False,
     ) -> nn.Module:
         """Build the network; the arguments are in :class:`VectorNeuronsClassifier`."""
         if axis_offset:
@@ -396,5 +462,6 @@ class VectorNeurons(DenormalisedModule):
             dropout=dropout,
             units=units,
             axis_offset=axis_offset,
+            pairs=pairs,
             n_class=self.hparams.output_dim,
         )

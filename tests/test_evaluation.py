@@ -307,7 +307,7 @@ def test_the_results_row_summarises_the_folds_it_is_given(
     tmp_path: Path, scheme: str, selected_key: str, selected: str
 ) -> None:
     folds = [_fold(values, 0.90 + 0.01 * i) for i, values in enumerate(FOLD_VALUES)]
-    # A fold whose module could not be counted reports no eBOPs at all.
+    # A fold whose module could not be counted reports no EBOPs at all.
     folds[1]["ebops_total"] = 32000.0
     del folds[3]["ebops_total"]
 
@@ -318,7 +318,7 @@ def test_the_results_row_summarises_the_folds_it_is_given(
     assert header == results_header() and len(header) == 206
     assert (row["model"], row["folds_used"]) == ("mlp", "4")
     assert row["so2_tv_folds"] == "0.100000;0.150000;0.200000;nan"
-    # The NaN fold is left out of the mean, as is the fold without eBOPs.
+    # The NaN fold is left out of the mean, as is the fold without EBOPs.
     assert float(row["so2_tv_mean"]) == pytest.approx(0.15)
     assert (row["flops_mean"], row["ebops_mean"]) == ("1000.0", "53333.333")
     assert (
@@ -401,7 +401,7 @@ def test_the_manifests_round_trip_and_merge_main_first_then_folds(
         merge_manifests(stale)
     with pytest.raises(ValueError, match="version"):
         read_manifest(stale / "old.json")
-    # A sequential k-fold manifest dropped into fold_1/ would count its folds twice.
+    # A manifest of several runs in fold_1/ would count its folds twice.
     _manifest(stale, 0, main)
     _manifest(stale / "fold_1", 2, main, _fold_run(1), _fold_run(2))
     with pytest.raises(ValueError, match="one fold"):

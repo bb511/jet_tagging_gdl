@@ -1,20 +1,18 @@
 """Quantisation-aware port of the vector neurons to HGQ2 on Keras and JAX.
 
-The port reproduces ``VectorNeuronsClassifier`` (vector_neurons.py). The pT sort, the
-leader constituent subtraction and the wrap of phi stay outside the model and hence are
-not counted in latency or resources. The first two layers quantise p_T and the angles,
-and under the axis offset a third the leader's eta and phi from the full jet's axis.
-Every later product, sum and affine map reads its inputs through a quantiser of its own.
-The pieces shared with the other quantised rows are in components/hgq_port.py and
-keras_base.py.
+The port reproduces ``VectorNeuronsClassifier`` (vector_neurons.py). It reads the rows
+[p_T GeV, eta, phi] that the trigger provides, sorted by p_T and with the angles
+measured from the leading constituent; ``_prepare_inputs`` computes the sort, the
+subtraction and the wrap of phi in torch, outside the model, so they are not counted in
+latency or resources. The first two layers quantise p_T and the angles, and under the
+axis offset a third the leader's etarel and phirel. Every later product, sum and affine
+map reads its inputs through a quantiser of its own. The pieces shared with the other
+quantised row, the training, the trace and the export among them, are in
+components/hgq_port.py and keras_base.py.
 
-Vectors are stored (jets, 4, channels) such that every channel mixing is a dense layer
-on the last axis (more efficient). p_T is counted in units of 16 GeV so it can be
-implemented as a bit shift. The multiplicity enters as the count n.
-
-The port reads the rows [p_T GeV, eta, phi] that the trigger provides, sorted by p_T and
-measured from the leading constituent, which ``_prepare_inputs`` computes in torch. The
-training, the trace and the export are those of every quantised row (keras_base.py).
+Vectors are stored (jets, 4, channels), so that every channel mixing is a dense layer on
+the last axis. p_T is counted in units of ``units`` GeV, a power of two, so that the
+division is a shift. The multiplicity enters as the count n.
 """
 
 from math import log2
@@ -40,7 +38,7 @@ from hgq.config import LayerConfigScope
 from hgq.layers import QAdd, QBatchNormalization, Quantizer
 from keras import ops
 
-# torch's default, keep batch normalisation the same.
+# torch's default, so that the copied batch normalisations match.
 BN_EPSILON = 1e-5
 
 
@@ -77,7 +75,8 @@ class VectorNeuronsHGQ(KerasQuantisedModule, VectorNeurons):
         configs/algorithm/vn_hgq.yaml, and the training ones are read from the
         hyperparameters when they are needed."""
         if axis_offset:
-            # As in VectorNeurons.build_net: meaningful under full_axis=True alone.
+            # As in VectorNeurons.build_net; under data.full_axis=true alone do the two
+            # carry the full jet's axis.
             self.required_features = [*self.required_features, "etarel", "phirel"]
         return self._keras_net(quantisation, floatx, jax_platform, jax_devices)
 
@@ -106,9 +105,9 @@ class VectorNeuronsHGQ(KerasQuantisedModule, VectorNeurons):
         return keras.layers.Dropout(self.hparams.dropout, name=name)(x)
 
     def _offset_words(self, x):
-        """Quantise the leader's eta and phi from the full jet's axis, columns 3:5 of
-        row 0 of rows (jets, N, 5), to angle words (jets, 2), which wrap as ``_words``
-        do and, trained, share one width."""
+        """Quantise the leader's etarel and phirel, columns 3:5 of row 0 of rows (jets,
+        N, 5), to angle words (jets, 2), which wrap as ``_words`` do and, trained, share
+        one width."""
         q = self.q
         # In hardware each is the leader's word minus the jet axis's, phi wrapped,
         # computed outside the block as the leader subtraction is.

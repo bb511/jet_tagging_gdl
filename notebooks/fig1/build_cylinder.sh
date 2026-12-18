@@ -4,8 +4,8 @@
 # to its footprint, the constituents as discs in the tangent plane) and one smaller cone per
 # subjet: the constituents are declustered with exclusive kT (R = 0.8) down to nsub
 # (default 3) subjets, and each gets a cone from the IP to its own footprint on the
-# barrel (its members' maximum Delta R from its axis), at a lower opacity than the jet's
-# cone, and a thin outline on the cap.
+# barrel (the Delta R from its axis within which 90 % of its pT lies), at a lower
+# opacity than the jet's cone, and a thin outline on the cap.
 set -eu
 csv=$1; cand=$2; stem=$3; nsub=${4:-3}
 cd "$(dirname "$0")"

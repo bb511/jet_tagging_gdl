@@ -14,10 +14,9 @@ log = pylogger.RankedLogger(__name__)
 def extras(cfg: DictConfig) -> None:
     """Apply the optional conveniences configured under ``cfg.extras``.
 
-    Tag prompting, the config tree, the float32 matmul precision (``high`` trades a
-    little accuracy for tensor cores on Volta and later; ``null`` leaves torch alone)
-    and the per-process GPU memory cap (a fraction of the card; ``null`` leaves torch
-    alone).
+    Tag prompting, the config tree, the float32 matmul precision (``high`` allows TF32
+    on Ampere and later GPUs) and the per-process GPU memory cap, a fraction of the
+    card. A ``null`` setting leaves torch alone.
     """
     if not cfg.get("extras"):
         log.warning("Extras config not found! <cfg.extras=null>")
@@ -45,8 +44,8 @@ def extras(cfg: DictConfig) -> None:
 def task_wrapper(task_func: Callable) -> Callable:
     """Log the traceback and the output directory when the task fails, then re-raise.
 
-    Re-raising is deliberate: an Optuna trial must fail loudly rather than report a silent
-    objective.
+    Re-raising is deliberate: an Optuna trial must fail loudly rather than report a
+    silent objective.
     """
 
     def wrap(cfg: DictConfig) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -62,9 +61,11 @@ def task_wrapper(task_func: Callable) -> Callable:
 
 
 def fold_kwargs(cfg: DictConfig) -> dict[str, int]:
-    """Configure the data fold to train on (or the splits if k-folding not used).
+    """The datamodule's ``n_folds`` and ``fold_idx`` (counted from zero) for the fold
+    ``fold`` names (counted from one), or the record's own split when ``fold`` is null.
 
-    :raises ValueError: when ``fold`` is set with no folds to pick from, or is oob.
+    :raises ValueError: when ``fold`` is set but ``data.n_folds`` is below two or
+        ``fold`` lies outside 1 to ``data.n_folds``.
     """
     n_folds, fold = int(cfg.data.get("n_folds") or 1), cfg.get("fold")
     if fold is None:

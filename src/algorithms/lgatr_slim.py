@@ -5,11 +5,6 @@ module adds only the tagger wrapper around it.
 
 The metric is (+, -, -, -) and the momenta are in GeV. Batches must be de-normalised
 before they reach this module.
-
-Symmetry. With no spurions the logits are invariant under the full Lorentz group. The
-time vector (1, 0, 0, 0) make the architecture SO(3) invariant. The two lightlike beams
-(1, 0, 0, +-1), with or without the time vector, make it SO(2) invariant about the beam
-axis.
 """
 
 import lgatr
@@ -105,11 +100,7 @@ class LGATrSlimClassifier(nn.Module):
 
 
 class LGATrSlim(FourMomentumModule):
-    """Jet tagger built on L-GATr-slim.
-
-    This is the scalars-and-vectors Lorentz-equivariant transformer detailed in the
-    following publication: arXiv:2512.17011.
-    """
+    """Jet tagger built on L-GATr-slim."""
 
     def build_net(
         self,

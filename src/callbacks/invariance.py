@@ -42,10 +42,8 @@ DrawingTransform = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor]]
 class FlipCounts:
     """The four categories that the labels are counted into, for one group."""
 
-    # wrong_before: wrongly assigned jets before the symmetry transformation
-    # recovered: jets that were wrongly assigned before but are correct after transformation
-    # correct_before: jets that were correct before the transformation
-    # stable: jets that did not change how they're assigned after the transformation
+    # The jets wrong before the transform and those of them right after it; the jets
+    # right before it and those of them still right after it.
     wrong_before: int = 0
     recovered: int = 0
     correct_before: int = 0
@@ -89,7 +87,7 @@ class FlipProbe:
         counts.stable += int((correct & correct_sym).sum().item())
 
     def metrics(self) -> dict[str, float]:
-        """Group flip rates and the probabilities conditioned on being right before."""
+        """Per group, the flip rate and the rates of `FlipCounts.rates`."""
         results: dict[str, float] = {}
         for group, counts in self.counts.items():
             seen = counts.correct_before + counts.wrong_before
@@ -413,8 +411,8 @@ class InvarianceMetricCallback(Callback):
     The logits are recomputed here in fp32, so the AUC can differ from the ROC plot's,
     which reads the step's autocast logits under 16-mixed.
 
-    :param transform_kwargs: they hyperparameters that a ``make_transform`` in the data
-        module would take.
+    :param transform_kwargs: the keyword arguments of the transforms,
+        ``data.transform_kwargs``.
     :param probe: False transforms nothing and logs the groupless families alone, for
         inputs no group acts on (the jet-level observables), where a probe would report
         an invariance that is never tested. The outputs then hold the clean logits and
@@ -467,8 +465,6 @@ class InvarianceMetricCallback(Callback):
         transform moves them."""
         x, y = batch
         targets = y.argmax(dim=1)
-        # The clean (unaugmented data) logits are recomputed here due to precision:
-        # the trainer can have 16-mixed precision, but here we enforce fp32.
         clean = pl_module(x)
         transformed, draws = {}, {}
         for group in GROUPS if self.probe else ():
@@ -484,7 +480,7 @@ class InvarianceMetricCallback(Callback):
         clean: torch.Tensor,
         targets: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """One draw per jet under *group*, compared with the same untranformed jets.
+        """One draw per jet under *group*, compared with the same untransformed jets.
 
         :return: the transformed logits and the draws behind them.
         """

@@ -1,7 +1,7 @@
 """The base of the models trained quantisation-aware with HGQ2.
 
-We use lightning for the training loop, the data, validation, testing and the invariance
-probe; Keras on JAX implements the network, its optimiser and its step.
+Lightning runs the training loop, the data, validation, testing and the invariance
+probe; Keras on JAX holds the network, its optimiser and its step.
 """
 
 import math
@@ -56,16 +56,15 @@ VERSIONED = ("keras", "hgq2", "jax")
 class KerasQuantisedModule(DenormalisedModule):
     """A row trained quantisation-aware with HGQ2, for synthesis by alkaid.
 
-    ``net`` is a ``KerasNetwork`` without torch parameters.
-    Training is manual: each batch is one Keras ``train_on_batch`` and one step of the
-    mock optimiser that Lightning puts in place of a torch one.
-    That step advances ``global_step``, without which ``ModelCheckpoint`` never saves.
-    The Keras weights then go inside the Lightning checkpoint.
-    The optimiser always stays separate.
+    ``net`` is a ``KerasNetwork`` without torch parameters. Training is manual: each
+    batch is one Keras ``train_on_batch`` and one step of the mock optimiser that
+    Lightning puts in place of a torch one. That step advances ``global_step``, without
+    which ``ModelCheckpoint`` never saves. The Keras weights travel in the Lightning
+    checkpoint and the Keras optimiser's state does not, so a run cannot resume.
 
     At test time the integer bits of every wrapping quantiser are traced on the record's
     whole training split; the test, the probe and the export all read the traced port,
-    and ``ebops_total`` holds its EBOPs=NaN until then. Testing runs with JAX on CPU.
+    and ``ebops_total`` is NaN until then. Testing runs with JAX on the CPU.
     """
 
     def _keras_net(
@@ -172,9 +171,9 @@ class KerasQuantisedModule(DenormalisedModule):
         # tensor and a Python scalar sparse, which the float32 build fails to trace.
         # alkaid replays both as the same shift.
         p = pt / self.units
-        # Exact: a real p_T is a multiple of its word's LSB, at least 2**-f with f the
-        # word's fraction bits or a trained word's greatest, and a cast of a bool has no
-        # alkaid handler.
+        # Exact, since a real p_T is a multiple of its word's LSB, at least 2**-f with f
+        # the word's fraction bits or the most a trained word may take; a cast of a bool
+        # would have no alkaid handler.
         f = WORD_F_RANGE[1] if self.q.trained_words else self.q.pt_kif[2]
         keep = ops.expand_dims(ops.minimum(pt * 2.0**f, 1.0), -1)
         return p, keep
@@ -212,8 +211,8 @@ class KerasQuantisedModule(DenormalisedModule):
     def _clamp_words(self, pt: torch.Tensor, angles: torch.Tensor) -> torch.Tensor:
         """Concatenate the (jets, N, 1) p_T and the (jets, N, A) angles.
 
-        Each of these is clamped to the range of the input quantisation: the inputs that
-        go beyond the range are wrapped around, supported in alkaid.
+        Each is clamped to the range of its word first, since the words wrap: alkaid
+        supports nothing else on a model input.
         """
         q = self.quantisation
         pt = pt.clamp(*word_range(q.pt_kif))
@@ -310,8 +309,9 @@ class KerasQuantisedModule(DenormalisedModule):
         """Log the EBOPs of the epoch's last step, its beta, the next learning rate and
         the epoch's Keras accuracy, the mean over its jets.
 
-        The base's summary would read ``train_acc``, which this row never updates. The
-        campaign scripts parse the INFO line, so its format is an interface.
+        The base's summary would read ``train_acc``, which this row never updates.
+        scripts/experiments/quantised_picks.py parses the INFO line, so its format is an
+        interface.
         """
         epoch, ebops = self.current_epoch, total_ebops(self.net.keras_model)
         beta, lr = self._beta_at(epoch), self.net.learning_rate()

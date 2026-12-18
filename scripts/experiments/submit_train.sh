@@ -5,9 +5,9 @@
 # training at a time; four invocations with --gpu 0..3 and disjoint --only
 # selections fill a four-GPU host. --folds is the second shape: each selected
 # block gets a detached runner that fits the main run first and then one process
-# per fold, spread over the devices of --gpus, so a five-fold block takes two
-# trainings' time on a multi-GPU host or an NGT pod; the folds nest under the
-# main run in MLflow, through the run id its manifest records.
+# per fold, spread over the devices of --gpus, so a five-fold block takes the time
+# of two trainings when each fold has a device of its own; the folds nest under
+# the main run in MLflow, through the run id its manifest records.
 #
 # Usage (from the repository root):
 #   bash scripts/experiments/submit_train.sh --list    scripts/experiments/hls4ml/px_py_pz_e/rundeepsets_train.sh

@@ -5,12 +5,12 @@ DeepSets, MLP, JetFormer, the Linformer and JEDI-linear are trained on a 3 x 7 g
 * three constituent counts (16, 50, 150)
 * seven regimes:
     - the unaugmented baseline
-    - SO(2), SO(3) and Lorentz augmentation
-    - SO(2), SO(3) and Lorentz symmetry loss
+    - augmentation under SO(2), SO(3) and the boost along the beam
+    - the SCL under the same three
 
 Symmetry-embedded architectures are trained on the baseline only, and so are the four
 rows on the record's jet-level observables, at 150 constituents alone.
-The hyperparameter optimisation is located at ``logs/optuna/hls4ml``, or under
+The studies are read from ``logs/optuna/hls4ml``, or from
 ``logs/optuna/hls4ml/<label>/`` for a feature set other than the four-momentum.
 
 ``--dataset top_tagging`` writes the catalogues of the top-tagging replica to
@@ -109,9 +109,9 @@ EMBEDDED = {
 }
 # The rows trained at baseline alone: the embedded rows and the jet-level rows.
 BASELINE_ONLY = set(EMBEDDED) | set(JET_LEVEL)
-# Trained quantisation-aware from a float row's checkpoint, with no study: outside MODELS, so
-# that no catalogue of theirs is generated; scripts/experiments/hls4ml/run<row>_*.sh are
-# hand-written.
+# Trained quantisation-aware with no study (vn_hgq from a float vn checkpoint,
+# jedi_linear_hgq from scratch): outside MODELS, so that no catalogue of theirs is
+# generated; scripts/experiments/hls4ml/run<row>_*.sh are hand-written.
 QUANTISED = ["vn_hgq", "jedi_linear_hgq"]
 
 VARIANTS_OF = {
@@ -119,11 +119,12 @@ VARIANTS_OF = {
     for model in [*MODELS, *JET_LEVEL]
 }
 
-# The searches use one fold; five is what the results table callback needs to put a confidence
-# interval on a run's numbers.
+# The searches use one fold, the trainings five, over which the results table states
+# each mean and its confidence interval.
 N_FOLDS = 5
 
-# Regimes compare fairly only on an equal trial budget, which multi-driver campaigns overshoot.
+# Regimes compare fairly only at an equal trial budget, which concurrent drivers
+# overshoot.
 TRIAL_BUDGET = 200
 
 DATASETS = ("hls4ml", "top_tagging")
@@ -161,6 +162,10 @@ TOP_TAGGING_NCONSTITUENTS = [100]
 # The trials of each top-tagging search, in a space narrowed around the row's hls4ml
 # optimum.
 TOP_TAGGING_BUDGET = 100
+# (data set, row, constituent count) of the evaluations run in full float32: these
+# PELICAN checkpoints are ill-conditioned under TF32, where their outputs depend on the
+# matrix-product kernel that runs.
+FP32_EVALS = {("hls4ml", "pelican", 50), ("top_tagging", "pelican_lorentz", 100)}
 
 BANNER = "# " + 72 * "="
 SEP = "# " + 72 * "-"
@@ -201,8 +206,8 @@ def _best_within_budget(complete: list[FrozenTrial], budget: int) -> Trial | Non
 def _complete_trials(db: Path, study: str) -> list[FrozenTrial]:
     """The COMPLETE trials of ``study``, none when the database or the study is absent.
 
-    Optuna is imported here, not at module scope, so the generator runs with no study
-    database present, which is the state the checked-in catalogues were generated in.
+    Optuna is imported only once a database is found, so that the generator runs without
+    it where no study exists.
     """
     if not db.exists():
         return []
@@ -312,7 +317,7 @@ def _provenance(trial: Trial | None, study: str, recipe: bool) -> str:
     if recipe:
         return "# published top-tagging recipe, from the experiment config"
     if trial is None:
-        return "# transferred from experiment config (no study yet)"
+        return "# hyperparameters of the experiment config (no study)"
     return f"# best trial {trial[0]} of {study}, val/acc_best={trial[1]:.6f}"
 
 
@@ -357,10 +362,18 @@ def trainer_overrides(model: str) -> list[str]:
     return ["trainer=gpu", "trainer.devices=[0]"]
 
 
+def precision_overrides(model: str, nconst: int, layout: Layout) -> list[str]:
+    """Full float32 matrix products for an evaluation of ``FP32_EVALS``; nothing for any
+    other."""
+    if (layout.dataset, model, nconst) in FP32_EVALS:
+        return ["extras.matmul_precision=highest"]
+    return []
+
+
 def train_block(
     model: str, nconst: int, variant: Variant, trial: Trial | None, layout: Layout
 ) -> list[str]:
-    """One training command, folds included, writing to its own hydra run dir."""
+    """The training command of a main run, writing to its own hydra run dir."""
     body = _common_body(model, nconst, variant, trial, layout) + [
         *trainer_overrides(model),
         f"hydra.run.dir={layout.run_dir('train', model, nconst, variant[0])}",
@@ -383,6 +396,7 @@ def eval_block(
     body = _common_body(model, nconst, variant, trial, layout) + [
         f"checkpoint_manifest_path={train_dir}",
         "results_table.invariance_metric=tv",
+        *precision_overrides(model, nconst, layout),
         *trainer_overrides(model),
         f"hydra.run.dir={layout.run_dir('eval', model, nconst, label)}",
     ]
@@ -419,7 +433,8 @@ def tuned_note(model: str, layout: Layout) -> list[str]:
     return [
         f"# Each block carries the best of the first {layout.budget} completed trials, by trial",
         f"# number, of its own study under {optuna_root}/;",
-        "# a block whose study is missing carries none and says so (transferred ablation).",
+        "# a block without a study carries its experiment config's hyperparameters"
+        " and says so.",
     ]
 
 
@@ -533,7 +548,6 @@ def _generate(dbs: Path, out: Path, repo: Path, layout: Layout, dry_run: bool) -
 def _parse_args() -> argparse.Namespace:
     """Command line: which data set, where the studies are, where the catalogues go, and
     what to write."""
-    # Five flat add_argument declarations: helpers would only scatter the CLI.
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--dataset",

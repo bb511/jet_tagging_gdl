@@ -7,12 +7,13 @@ jet tagger.
 The metric is (+, -, -, -), the energy first, and the momenta are in GeV. Batches must
 be de-normalised before they reach this module.
 
-Symmetry. Each constituent is read in a frame of its own. The frame is  predicted
-equivariantly from the whole jet. The logits are invariant under whichever group the
-frames co-transform with. That group is set by the ``frames`` attribute: the full
-Lorentz group for ``lorentz`` (a learned boost and rotation), SO(2) about the beam times
-boosts along it for ``z``, SO(2) about the beam for ``so2`` and SO(3) for ``so3``. The
-readout is the mean over the real constituents.
+Symmetry. Each constituent is read in a frame of its own, predicted equivariantly from
+the whole jet, and the logits are invariant under the group the frames co-transform
+with, which ``frames`` sets: the full Lorentz group for ``lorentz`` (a learned boost and
+rotation), SO(2) about the beam times boosts along it for ``z``, SO(2) about the beam
+for ``so2`` and SO(3) for ``so3``. The readout is the mean over the real constituents,
+since a global token in a fixed identity frame would act as a spurion and break the
+group.
 """
 
 from functools import partial
@@ -39,7 +40,8 @@ FRAMES = {
     "so2": LearnedSO2Frames,
     "so3": LearnedSO3Frames,
 }
-# The tagging-guide settings: Gram-Schmidt in float64, with eps_norm raised to 1e-10.
+# Gram-Schmidt in float64, as in github.com/heidelberg-hepml/tagging-guide; eps_norm is
+# raised to 1e-10 for the SO(2) and SO(3) frames.
 ORTHO_KWARGS = {
     key: {
         "use_float64": True,

@@ -3,8 +3,7 @@
 #
 # The block parser below is the single definition of what a "command" in a
 # run*_{search,train,eval}.sh file is, and must stay in step with the generator,
-# scripts/experiments/make_train_catalogues.py. Copied into each submitter, it
-# would need the same edit in three places whenever the generated layout changed.
+# scripts/experiments/make_train_catalogues.py.
 #
 # State shared with the callers: read_catalogue sets cmds (one command per line)
 # and n_total, and zeroes n_sub, the count of selected blocks, which
@@ -163,7 +162,7 @@ require_imports() {
     exit 1
 }
 
-# $1 = command, $2 = GPU index. The catalogues all say trainer.devices=[0]; this
+# $1 = command, $2 = GPU index. A block names trainer.devices=[i]; rewriting it
 # is what makes several queues on one multi-GPU host independent.
 pin_gpu() {
     printf "%s" "$1" | sed -E "s/trainer\.devices=\[[0-9]+\]/trainer.devices=[$2]/"

@@ -1,21 +1,22 @@
 #!/bin/bash
-# Sweep one Optuna study with several concurrent workers on an NGT pod.
+# Sweep one Optuna study with several concurrent workers inside one Kubernetes pod
+# (written for the NGT cluster), each worker on a GPU or MIG slice of its own.
 #
 # The optuna sweeper opens its study with load_if_exists=True, so drivers that
 # agree on the study name and the storage share one study: their trials
-# accumulate and n_startup_trials is read from the study's own count, which is
-# what makes a pool of short drivers equivalent to one long one. Two things must
+# accumulate and n_startup_trials is read from the study's own count, which
+# makes a pool of short drivers equivalent to one long one. Two settings must
 # differ per worker, and supplying them is all this script does: the sampler
 # seed, without which every worker draws the same random start-up points, and a
-# tag, because logs/ on the pods is one NFS volume shared by all of them.
+# tag, since the workers share logs/.
 #
-# The pod is the machine; there is no scheduler. NVIDIA_VISIBLE_DEVICES lists one
-# UUID per MIG slice, or a single 'GPU-...' on a full-card pod, and CUDA
-# enumerates only one slice per parent card, so trainer.devices=[i] cannot reach
-# the others. A worker is pinned with CUDA_VISIBLE_DEVICES=<uuid> instead and
-# keeps the catalogue's trainer.devices=[0].
+# There is no scheduler. NVIDIA_VISIBLE_DEVICES lists one UUID per MIG slice, or
+# a single 'GPU-...' for a full card, and CUDA enumerates only one slice per
+# parent card, so trainer.devices=[i] cannot reach the others. A worker is
+# pinned with CUDA_VISIBLE_DEVICES=<uuid> instead and keeps the catalogue's
+# trainer.devices=[0].
 #
-# Usage (from the repository root, inside an NGT session):
+# Usage (from the repository root, inside the pod):
 #
 #   # MIG pod: one worker per slice, 100 trials shared out between them
 #   bash scripts/experiments/submit_search_ngt.sh --only nconst150 --workers 4 \
@@ -38,19 +39,19 @@
 #                   the one setting the workers must not share
 #   --tag <t>       names the logs and the sweep directories (default: hostname)
 #   --cpus <list>   the CPU ids the workers share, as ids and a-b ranges separated
-#                   by commas or spaces: --cpus "$(cpus)" on a pod, where 'cpus'
-#                   is an alias of the interactive shell that this script cannot
-#                   see. A 'cpus' executable on PATH is the default; with neither,
-#                   the workers run unpinned
+#                   by commas or spaces. The default is the output of a 'cpus'
+#                   executable on PATH; where 'cpus' is a shell alias, which this
+#                   script cannot see, pass --cpus "$(cpus)". With neither, the
+#                   workers run unpinned
 #   --dry-run       print each worker's command, launch nothing
 #
 # Anything after the catalogue file is appended to every worker as an override.
 #
 # A process tree started under 'kubectl exec' dies with the exec session, so each
 # worker is launched with setsid nohup and outlives the disconnection. Each is
-# pinned with taskset to its own contiguous share of the pod's CPUs: the pods'
-# cpusets are neither 0-based nor contiguous, so the ids are handed over
-# explicitly, where a naive 'taskset -c 0-2' dies with "failed to set affinity".
+# pinned with taskset to its own contiguous share of the pod's CPUs. A pod's
+# cpuset may be neither 0-based nor contiguous, so the ids are passed
+# explicitly: 'taskset -c 0-2' can fail with "failed to set affinity".
 set -eu
 
 # shellcheck source=scripts/experiments/lib.sh

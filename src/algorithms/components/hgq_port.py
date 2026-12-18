@@ -64,7 +64,8 @@ for _name in ("floor", "ceil"):
 
 # The keep flag and the count: 0 or 1, one unsigned integer bit.
 KEEP_KIF = (0, 1, 0)
-# The least integer bits of a weight or bias.
+# The least integer bits of a weight or bias. A weight near zero would otherwise take
+# more fraction bits than alkaid 0.8.1 emulates correctly.
 WEIGHT_I_MIN = -12
 # Fraction bits of the gate in float_mode, where its quantiser only implements the clamp.
 FLOAT_GATE_F = 24
@@ -274,7 +275,7 @@ def _weight_values(layer: keras.Layer) -> list[tuple[Quantizer, Any]]:
 def seed_weight_bits(model: keras.Model, bits: int) -> None:
     """Give every trainable weight and bias quantiser *bits* bits.
 
-    The integer bits receive its present value needs, at least ``WEIGHT_I_MIN``, such
+    Each takes the integer bits its present value needs, at least ``WEIGHT_I_MIN``, so
     that no copied weight saturates or wraps.
     """
     for layer in model.layers:

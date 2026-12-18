@@ -32,7 +32,7 @@ def _support_mask(cuts: tuple[int | None, ...]) -> torch.Tensor:
     Under the top-1 cut every moment but sum_p, and under the top-2 cut the triangle,
     vanish identically, five of the 25 rankcut columns. In float32 they come out as
     roundoff of terms of order p^3, which the batch normalisation would scale up to unit
-    variance; masked to exact zeros, they leave it as zeros.
+    variance; masked to exact zeros, they stay zero.
     """
     kept = torch.tensor([math.inf if cut is None else cut for cut in cuts])
     return (kept[:, None] >= torch.tensor(MOMENT_SUPPORT)).float()

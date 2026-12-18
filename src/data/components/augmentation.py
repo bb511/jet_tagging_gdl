@@ -6,13 +6,13 @@ acted on by one matrix per jet, and written back. Four-vectors are ordered [E, p
 pz] and the beam is the z axis.
 
 A batch must contain px, py, pz and e, bare or with the record's ``j1_`` prefix.
-Whichever of pt, eta, phi, etarel, phirel, deltaR and ptrel it has are rewritten,
-and erel, etarot, phirot, costheta and costhetarel are left as found. Therefore, a
-feature list holding those would have stale values. Padded constituents are all-zero
-rows: the transform does not apply to these.
+Whichever of pt, eta, phi, etarel, phirel, deltaR and ptrel it has are rewritten, and
+erel, etarot, phirot, costheta and costhetarel are left as found, so a feature list
+holding those would carry stale values. Padded constituents are all-zero rows, which no
+transform touches.
 
-Of the rewritten columns, etarel, phirel, deltaR and ptrel are measured from the jet
-axis. This is computed based on the constituent values present in the data.
+Of the rewritten columns, etarel, phirel, deltaR and ptrel are measured from the axis of
+the constituents present.
 """
 
 import math
@@ -41,8 +41,8 @@ def compute_eta(
     px: torch.Tensor, py: torch.Tensor, pz: torch.Tensor, eps: float = 1e-8
 ) -> torch.Tensor:
     p = torch.sqrt(px**2 + py**2 + pz**2)
-    # eps keeps a purely longitudinal constituent, and a padded all-zero row, off the log
-    # singularity: both go to eta = 0 rather than to +/- inf.
+    # eps keeps the log finite: a padded all-zero row goes to eta = 0, and a purely
+    # longitudinal constituent to a large finite |eta|.
     return 0.5 * torch.log((p + pz + eps) / (p - pz + eps))
 
 
@@ -71,7 +71,7 @@ def resolve_feature_indices(
 
 
 def get_norm_scale(norm_scales: dict[str, float] | None, name: str) -> float:
-    """Return the factor taking the stored feature of *name* back to GeV."""
+    """Return the factor taking the stored feature of *name* back to physical units."""
     scales = norm_scales or {}
     return float(scales.get(name, scales.get(f"j1_{name}", 1.0)))
 
@@ -86,8 +86,8 @@ def sample_so2_rot_matrices(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Draw *nbr_rot* rotations about the beam, shape (nbr_rot, 3, 3), and their angles.
 
-    The angle is uniform on the full turn, [0, 2 pi) since the azimuth of a pp collision
-    does not contain physics information.
+    The angle is uniform on [0, 2 pi): the azimuth of a pp collision carries no physics
+    information.
     """
     thetas = torch.rand(max(nbr_rot, 0), device=device) * (2.0 * math.pi)
     cos, sin = torch.cos(thetas), torch.sin(thetas)
@@ -100,13 +100,12 @@ def sample_haar_so3_rot_matrices(
 ) -> torch.Tensor:
     """Draw *num_rotations* Haar-random rotations, shape (num_rotations, 3, 3).
 
-    A Gaussian in R^4 is isotropic: the normalised draws are uniform on the unit
-    quaternions. This is just the Haar measure on SO(3). The clamp forbids the all-zero
+    A Gaussian in R^4 is isotropic, so the normalised draws are uniform on the unit
+    quaternions, which gives the Haar measure on SO(3). The clamp guards an all-zero
     draw.
 
-    The draw is not restricted to the detector: about 3.5 % of the rotated jets have a
-    constituent beyond ``|eta| = 3``, accepted because SO(3) is the control for a group
-    that is not a symmetry of the data.
+    The draw is not restricted to the detector, since SO(3) is the control: a group that
+    is not a symmetry of the data.
     """
     quat = torch.randn(max(num_rotations, 0), 4, device=device)
     x, y, z, w = (quat / quat.norm(dim=1, keepdim=True).clamp(min=1e-8)).unbind(dim=1)
@@ -123,11 +122,9 @@ def _sample_boosts(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Draw one boost per jet, shape (nbr_rot, 4, 4), acting on [E, px, py, pz].
 
-    The rapidity is drawn uniform on [-eta_max, eta_max]. Along the beam this is the
-    symmetry of a pp collision. We also draw isotropic Lorentz rotations, which are not
-    a symmetry of the data but are used later to test models that claim to be fully
-    Lorentz invariant or equivariant. Boosting without caring about the detector bounds
-    creates 0.2% jets that would not be seen by the detector normally.
+    The rapidity is uniform on [-eta_max, eta_max]. A boost along the beam is a symmetry
+    of a pp collision; one in a random direction (*isotropic*) is not, and probes the
+    models that embed the full Lorentz group. No boost is restricted to the detector.
 
     :return: the boosts and the draw: the rapidity, shape (nbr_rot,), or under
         *isotropic* the rapidity followed by the unit axis, shape (nbr_rot, 4).
@@ -215,8 +212,8 @@ def _apply(
 
     :param mats: shape (jets, 4, 4) on [E, px, py, pz], or (jets, 3, 3) on the momenta
         alone.
-    :return: the new batch. A padded slot keeps its zeros, and so does a constituent
-        left with no positive energy.
+    :return: the new batch. A padded slot keeps its zeros, and a constituent left with
+        no positive energy keeps its untransformed values.
     """
     if mats.shape[-1] == 3:
         # A rotation leaves the energy alone: pad it to the block-diagonal 4 x 4 form.
@@ -237,10 +234,10 @@ def rebase_on_kept_axis(
 ) -> torch.Tensor:
     """Return *x* with `AXIS_COLUMNS` measured from the present constituents.
 
-    The record stores those four against the untruncated jet's axis.
-    A transform recomputes them from the present constituents.
-    Everything else, the momenta and the absolute pt, eta and phi among them,
-    is returned untouched.
+    The record measures those four from the untruncated jet's axis, whereas a transform
+    measures them from the constituents present: the rebase makes the two agree.
+    Everything else, the momenta and the absolute pt, eta and phi among them, is
+    returned untouched.
     """
     p4, active = _read_four_momenta(x, feature_names, norm_scales)
     _, px, py, pz = p4.unbind(dim=-1)
@@ -250,8 +247,8 @@ def rebase_on_kept_axis(
 
 
 # Per group of src.symmetry.GROUPS, (jets, device, eta_max) -> the matrices acting on
-# each jet and the draws behind them; eta_max reaches the boosts alone. A rotation of
-# SO(3) is stored as its own matrix.
+# each jet and the draws behind them; eta_max reaches the boosts alone. The draw of an
+# SO(3) rotation is its matrix.
 _SAMPLERS = {
     "so2": lambda n, device, eta_max: sample_so2_rot_matrices(n, device),
     "so3": lambda n, device, eta_max: (sample_haar_so3_rot_matrices(n, device),) * 2,
@@ -295,9 +292,8 @@ def make_transform(
 ) -> Transform:
     """Build the online transform named by *scheme*.
 
-    The datamodule and the symmetry-consistency loss call this method for applying
-    transformations; the invariance probe calls `make_drawing_transform`, which draws
-    the same numbers and returns them too.
+    The datamodule and the symmetry-consistency loss call this; the invariance probe
+    calls `make_drawing_transform`, which draws the same numbers and returns them too.
 
     :param scheme: one of `src.symmetry.GROUPS`, the boosts being along the beam
         (``lorentz``) or in a random direction (``lorentz_iso``). ``none`` is rejected.

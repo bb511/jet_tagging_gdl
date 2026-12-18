@@ -4,7 +4,7 @@
 
 task_name: "debug" # keeps these logs out of logs/train/
 
-callbacks: null # nothing is checkpointed, so the manifest train.py writes is empty
+callbacks: null
 logger: null
 results_table: null
 

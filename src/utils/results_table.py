@@ -1,24 +1,15 @@
-"""Append the summary row of an evaluated training to the results table of its regime.
+"""Append the summary row of an evaluated training to the results table of its method.
 
-One row per training with the following columns per run:
-* the test accuracy
-* the clean working points and the one-vs-rest AUC, as macro means over the classes
-* the FLOP and eBOP counts per jet
-* invariance metrics
+A row holds the test accuracy, the clean working points and the one-vs-rest AUC (macro
+means over the classes), the FLOPs and EBOPs per jet and the invariance metrics. Each is
+averaged over the folds, and every one but the costs also keeps its per-fold values.
+``src/eval.py`` writes the row once every fold is tested.
 
-These quantities are averaged over the folds. The per-fold values are also saved.
-The evaluation calls this method once it completed running inference over each fold.
-
-The generated tables are partitioned depending on the features consumed by the model
-as well as the methodology used to learn symmetry invariances.
-For the SCL and augmentation methods, we save the results table in a folder whose name
-is the features ingested by that model. For example,
-```
-results/px_py_pz_e/results_table_symm_loss.csv
-```
-which contains all results for the MLP, DS, JetFormer across different constituents.
-For the architectures that have symmetry embedded into them, the results go into the
-``results/embedded`` folder.
+A table is kept per method (``baseline``, ``augmentation``, ``symm_loss``) in a
+directory named after the input features, for example
+``results/px_py_pz_e/results_table_symm_loss.csv``, which holds every row trained on the
+four-momentum under the SCL. ``results_table.subdir`` names another directory, such as
+``embedded`` for the architectures that embed their symmetry.
 """
 
 import csv
@@ -55,7 +46,7 @@ def _performance_columns(folds: list[dict[str, object]]) -> dict[str, object]:
 
 
 def _cost_columns(folds: list[dict[str, object]]) -> dict[str, object]:
-    """The FLOPs and the eBOPs per jet, means over the folds that report them."""
+    """The FLOPs and the EBOPs per jet, means over the folds that report them."""
     return {
         f"{cost}_mean": round(_mean(_fold_values(folds, f"{cost}_total")), 3)
         for cost in ("flops", "ebops")
@@ -63,9 +54,9 @@ def _cost_columns(folds: list[dict[str, object]]) -> dict[str, object]:
 
 
 class ResultsTable:
-    """Turn the folds of one evaluated training into a single row of its regime's table.
+    """Turn the folds of one evaluated training into a single row of its method's table.
 
-    :param output_path: base name of the table; `_table_path` weaves the regime and the
+    :param output_path: base name of the table; `_table_path` weaves the method and the
         subdirectory into it.
     :param model_name: short architecture label, ``algorithm.name``.
     :param augmentation_scheme: the group the run was trained on and is judged on; a run
@@ -164,8 +155,7 @@ class ResultsTable:
         return row
 
     def _log(self, row: dict[str, object]) -> None:
-        """Announce the appended row, so a queue's log says what landed in which
-        table."""
+        """Log the appended row and the table it went to."""
         log.info(
             f"Results row appended to {self.output_path}: method={self.display_method}, "
             f"model={self.model_name}, group={self.augmentation_scheme}, "
@@ -205,7 +195,7 @@ def _judged_group(augmentation_scheme: str) -> str | None:
 
 
 def _display_regime(method: str, augmentation_scheme: str) -> str:
-    """Name the regime as the tables report it: a run with no symmetry is the
+    """Name the method as the tables report it: a run with no symmetry is the
     baseline."""
     if method == "augmentation" and augmentation_scheme == "none":
         return "baseline"
@@ -213,7 +203,7 @@ def _display_regime(method: str, augmentation_scheme: str) -> str:
 
 
 def _table_path(base: Path, subdir: str | None, display_method: str) -> Path:
-    """Weave the subdirectory and the regime into the table name.
+    """Weave the subdirectory and the method into the table name.
 
     ``results/results_table.csv`` becomes
     ``results/px_py_pz_e/results_table_baseline.csv``.

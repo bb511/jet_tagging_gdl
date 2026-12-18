@@ -10,6 +10,6 @@ experiment_name: hls4ml_jedi_linear_nconst150
 
 data:
   nconstituents: 150
-  # The online transform of 2048 x 150 jets needs 16 workers; 4 leave the GPU idle 20 ms a batch.
+  # The online transform of 2048 x 150 jets needs 16 workers to keep the GPU busy.
   num_workers: 16
 # Algorithm defaults: the published point.

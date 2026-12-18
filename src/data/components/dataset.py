@@ -16,8 +16,7 @@ def _worker_slice() -> tuple[int, int]:
 class HLS4MLDataset(IterableDataset):
     """Yield pre-batched jets from tensors held in memory.
 
-    Under the assumption that the whole split fits in RAM, the batching is done here.
-    Implement sampler if otherwise.
+    The split is batched here, without a sampler.
 
     :param x: the constituents, shape (jets, constituents, features).
     :param y: the one-hot flavour labels, shape (jets, classes).

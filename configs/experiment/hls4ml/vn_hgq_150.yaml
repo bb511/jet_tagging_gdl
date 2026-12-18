@@ -13,11 +13,11 @@ data:
   nconstituents: 150
   # The network's own columns; required_features makes setup() refuse any other list.
   features: [pt, eta, phi]
-  # In the driver: forked loader workers do not mix with the threads JAX has started.
+  # No loader workers: forked ones do not mix with the threads JAX has started.
   num_workers: 0
   pin_memory: false
 
-# The architecture of the vn finals at N = 150.
+# The architecture of the vn optimum at N = 150.
 algorithm:
   num_blocks: 3
   vector_channels: 32

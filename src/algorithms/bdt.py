@@ -1,11 +1,11 @@
-"""Gradient-boosted trees on the jet-level observables, inside lightning loop.
+"""Gradient-boosted trees on the jet-level observables, inside Lightning's loop.
 
 Each epoch adds ``trees_per_epoch`` boosting iterations to one warm-started estimator.
 The networks' callbacks thus apply unchanged.
 """
 
 import math
-import pickle
+import pickle  # nosec B403: the estimator is checkpointed as pickled bytes
 
 import numpy as np
 import torch
@@ -97,17 +97,16 @@ class BoostedTrees(nn.Module):
         return pickle.dumps(self.estimator)
 
     def set_extra_state(self, state: bytes) -> None:
-        self.estimator = pickle.loads(state)
+        self.estimator = pickle.loads(state)  # nosec B301: from a trusted checkpoint
 
 
 class BoostedTreesClassifier(JetTaggingModule):
     """A ``HistGradientBoostingClassifier`` in the place of a network.
 
-    Training is manual and has no torch optimiser. This is a hacky way to have BDTs with
-    consistent design. The trees are fitted on the last batch of an epoch, because
-    Lightning validates an epoch before ``on_train_epoch_end``. Validation and test run
-    the base class's steps on the trees' log-probabilities. The costs reported by the
-    trees are NaN.
+    Training is manual and has no torch optimiser. The trees are fitted on the whole
+    training split at the last batch of an epoch, because Lightning validates an epoch
+    before ``on_train_epoch_end``. Validation and test run the base class's steps on the
+    trees' log-probabilities. The FLOPs and EBOPs are NaN: no counter traces the trees.
     """
 
     def build_net(self, trees_per_epoch: int = 10, **tree_kwargs) -> nn.Module:

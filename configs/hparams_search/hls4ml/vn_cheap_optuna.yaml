@@ -1,5 +1,5 @@
 # @package _global_
-# The one-block vector neurons without gate or stream, where vn_hgq's latency ablation converged.
+# The search of the one-block vector neurons without gate or stream, the low-latency design.
 
 defaults:
   - /hparams_search/optuna
@@ -16,7 +16,7 @@ hydra:
     study_name: vn_cheap_nconst${data.nconstituents}_${data.method}_${data.augmentation_scheme}
     n_trials: 200
 
-    # lr and weight_decay reach past vn_optuna.yaml's bounds, at whose top edges its bests sat.
+    # lr and weight_decay reach past vn_optuna.yaml's upper bounds, where its optima lay.
     params:
       algorithm.vector_channels: choice(8, 16, 32)
       algorithm.scalar_channels: choice(32, 64, 128)

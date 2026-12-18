@@ -17,7 +17,7 @@ nconstituents: 16
 features: [px, py, pz, e]
 
 batch_size: 2048
-num_workers: 4 # persistent; 0 is 1.8x slower per epoch (DeepSets, N=16, augmentation)
+num_workers: 4 # persistent across epochs
 pin_memory: true
 
 n_folds: 5

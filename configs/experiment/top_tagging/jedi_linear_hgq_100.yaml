@@ -16,7 +16,7 @@ data:
   # Or [pt, eta, phi]; setup() refuses any other list.
   features: [pt, etarel, phirel]
   batch_size: 2790
-  # In the driver: forked loader workers do not mix with the threads JAX has started.
+  # No loader workers: forked ones do not mix with the threads JAX has started.
   num_workers: 0
   pin_memory: false
 

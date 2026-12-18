@@ -18,13 +18,12 @@
 #   --only <sel>     comma-separated label substrings ('symm_so2', 'nconst150')
 #                    or 1-based indices; default is every block in the file
 #   --gpu <i>        rewrite trainer.devices to this GPU
-#   --tag <t>        suffix for this driver's log name and sweep directory. One
-#                    study may be swept by several drivers at once (the optuna
-#                    sweeper opens its study with load_if_exists), and on the NGT
-#                    pods logs/ is one shared volume, so without a tag per driver
-#                    the second worker rotates the first one's live log, and two
-#                    starting in the same second share a sweep directory as well.
-#                    See submit_search_ngt.sh.
+#   --tag <t>        suffix for this driver's log name and sweep directory. Several
+#                    drivers may sweep one study at once (the optuna sweeper opens
+#                    it with load_if_exists); where they share logs/, a tag per
+#                    driver keeps the second from moving the first one's live log
+#                    aside, and two that start in the same second from sharing a
+#                    sweep directory. See submit_search_ngt.sh.
 #
 # Extra hydra overrides after the file name are appended to every driver; hydra
 # takes the last of a duplicated override, so they win over the file's value.
@@ -127,15 +126,17 @@ EOF
 }
 
 # A block that chooses a feature set but leaves the storage to the config would
-# append its trials to the four-momentum study of the same name: the study name is
+# append its trials to the default feature set's study of the same name: the study name is
 # built from the regime alone and knows nothing of data.features.
 check_features_storage() {
+    local dataset
     if [ -z "$(field "$1" 'data\.features')" ]; then return 0; fi
     if [ -n "$(field "$1" 'hydra\.sweeper\.storage')" ]; then return 0; fi
+    dataset=$(field "$1" 'experiment')
     echo "error: $(block_label "$1") sets data.features but no hydra.sweeper.storage," >&2
-    echo "       so its trials would silently join the px_py_pz_e study of the same" >&2
-    echo "       name. Give the block (or the command line) a storage URL of its own," >&2
-    echo "       e.g. hydra.sweeper.storage='sqlite:///logs/optuna/hls4ml/<label>/<model>.db?timeout=600'." >&2
+    echo "       so its trials would silently join the default feature set's study of" >&2
+    echo "       the same name. Give the block (or the command line) a storage URL of" >&2
+    echo "       its own, e.g. hydra.sweeper.storage='sqlite:///logs/optuna/${dataset%%/*}/<label>/<model>.db?timeout=600'." >&2
     exit 2
 }
 

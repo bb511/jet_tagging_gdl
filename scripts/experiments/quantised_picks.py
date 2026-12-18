@@ -11,7 +11,8 @@ epoch's port is tested on the validation jets of its own training
 as at the test. The validation accuracy the training logs is not, since it runs on the
 integer bits traced on the epoch's last batch, past which the vector neurons' inputs
 wrap. A training therefore keeps a checkpoint every epoch
-(``+callbacks.model_checkpoint.every_n_epochs=1``)::
+(``+callbacks.model_checkpoint.every_n_epochs=1
+callbacks.model_checkpoint.save_top_k=-1``)::
 
     python scripts/experiments/quantised_picks.py candidates <run dir>
     python scripts/experiments/quantised_picks.py pick <run dir> <evaluations> \\
@@ -25,8 +26,9 @@ accuracy lies below ``TRAIN_FRACTION`` of the run's best is collapsing and is le
 a guard their selection lacks. Each is evaluated by
 ``src/eval.py`` with ``ckpt_path=<run dir>/checkpoints/epoch_<k>.ckpt
 data.test_split=validation fold=<i, or null for the main run>
-hydra.run.dir=<evaluations>/epoch_<k>``. ``pick`` reads each candidate's micro accuracy
-off ``outputs/main.npz`` and its traced EBOPs off ``outputs/main_hgq/export.json``,
+hydra.run.dir=<evaluations>/epoch_<k>``, k padded to three digits. ``pick`` reads each
+candidate's micro accuracy off ``outputs/main.npz`` and its traced EBOPs off
+``outputs/main_hgq/export.json``,
 takes their front and writes the run's own manifest, its checkpoint replaced by the
 pick's, to ``<picks dir>`` for the main run and to ``<picks dir>/fold_<i>`` for fold i:
 the layout in which ``src/eval.py`` merges a main run with its folds, so that
@@ -41,8 +43,9 @@ of two variables Vivado maps to DSPs that EBOPs do not price::
         <budget ns> <picks dir>
 
 ``front`` prints the calibrated front's epochs, into each of whose evaluations
-``scripts/synthesis/synthesise_vn.py --estimate-only --out <evaluations>/epoch_<k>``
-writes the estimated cycles, latency, LUTs and DSPs. ``pick-hw`` keeps the front epochs
+``scripts/synthesis/synthesise_vn.py --estimate-only --out <evaluations>/epoch_<k>``,
+given the options of the synthesis (scripts/synthesis/runsynthesis.sh), writes the
+estimated cycles, latency, LUTs and DSPs. ``pick-hw`` keeps the front epochs
 estimated within the latency budget and picks the most accurate.
 """
 
@@ -71,11 +74,11 @@ from src.utils.checkpoints import (  # noqa: E402
 # the last one of an epoch is kept.
 STEP = re.compile(r"\[epoch\s+(\d+)\] EBOPs ([0-9.eE+-]+),.*train acc ([0-9.]+)")
 VAL = re.compile(r"\[epoch\s+(\d+)\]\s+val \| loss \S+ acc ([0-9.]+)")
-# ParetoFront's enable_if in their train.py: a collapsed network enters no front.
+# The enable_if of ParetoFront in the published JEDI-linear's train.py: a collapsed
+# network enters no front.
 ACC_MIN = 0.5
 # A collapsing network can still validate above ACC_MIN; its training accuracy, which does
-# not wrap, has by then fallen below this fraction of the run's best, which no JEDI-linear
-# pick at N = 16 does (2026-10-14).
+# not wrap, has by then fallen below this fraction of the run's best.
 TRAIN_FRACTION = 0.95
 # The VU13P's resources, the Available column of Vivado's utilisation reports.
 DEVICE_LUTS, DEVICE_DSPS = 1_728_000, 12_288

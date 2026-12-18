@@ -344,7 +344,7 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    """Print the sweep table, then the commands that would finish the campaign."""
+    """Print the sweep table, then the commands that would finish the searches."""
     args = _parse_args()
     # Anchored on this file: another working directory would give an empty table.
     repo = Path(__file__).resolve().parents[2]

@@ -41,8 +41,8 @@ GROUPLESS_FOLDS = {
 
 @pytest.fixture(scope="module")
 def trained(cfg_train_global: DictConfig, tmp_path_factory: pytest.TempPathFactory):
-    # The main run and fold 1 of 2 on the record, logged to MLflow; data.n_folds is 2 as
-    # the experiments set it, the folds' business and not the main run's.
+    # The main run and fold 1 of 2 on the record, logged to MLflow. data.n_folds is 2 for
+    # both, as a catalogue sets it for every run of a block; only the fold reads it.
     run_dir = tmp_path_factory.mktemp("train")
     cfg = point_into(cfg_train_global.copy(), run_dir)
     with open_dict(cfg):

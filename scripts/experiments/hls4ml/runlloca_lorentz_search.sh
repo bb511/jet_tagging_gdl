@@ -15,8 +15,7 @@
 # figure and never write to results/. The study name is not on the
 # command line: configs/hparams_search/hls4ml/lloca_lorentz_optuna.yaml
 # derives it from the regime as
-# lloca_lorentz_nconst<N>_augmentation_none. The search space is
-# provisional until the campaign discussion. units and mass_reg are
+# lloca_lorentz_nconst<N>_augmentation_none. units and mass_reg are
 # numerical settings and lorentz_eta_max defines the probe; none of the
 # three is tuned.
 #

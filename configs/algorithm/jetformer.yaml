@@ -15,7 +15,7 @@ transform_kwargs: ${data.transform_kwargs}
 embed_dim: 64
 num_heads: 2
 num_transformers: 3
-normalization: layer # as in every run of this study; the reference uses batch norm
+normalization: layer # the only norm built; the reference uses batch norm
 activation: relu
 dropout: 0.0
 

@@ -1,8 +1,8 @@
-"""The hls4ml dataset loader.
+"""The datamodule of the hls4ml jet record.
 
 The record, https://huggingface.co/datasets/fastmachinelearning/hls4ml_lhc_jets_150p,
-contains its own processing pipeline that is being applied here. See the docs there for
-more details about the dataset and processing pipeline.
+contains its own loader package, which this module composes and runs; its documentation
+describes the jets and their processing.
 """
 
 import sys
@@ -34,7 +34,7 @@ log = RankedLogger(__name__)
 
 REPO_ID = "fastmachinelearning/hls4ml_lhc_jets_150p"
 
-# How a run acquires a symmetry. The schemes it can do so under are `src.symmetry.SCHEMES`.
+# How a run acquires its symmetry, under one of `src.symmetry.SCHEMES`.
 SUPPORTED_METHODS = ("augmentation", "symm_loss")
 
 # Loader processes for validation and test.
@@ -69,36 +69,39 @@ def fold_indices(
 
 
 class HLS4MLDataModule(LightningDataModule):
-    """Load the HF dataset, optionally augmented online and optionally k-folded.
+    """Serve the hls4ml record's jets, optionally augmented online and k-folded.
 
-    Every split is rebased on the axis of the constituents kept as it is loaded, because
-    the record measures etarel, phirel, deltaR and ptrel from the untruncated jet's axis,
-    whereas every transform downstream measures them from the batch it is handed.
-    `full_axis` keeps the record's columns instead, for the test of what that axis is
+    Every split is rebased on the axis of the kept constituents as it is loaded, because
+    the record measures etarel, phirel, deltaR and ptrel from the untruncated jet's
+    axis, whereas every transform downstream measures them from the batch it is handed.
+    `full_axis` keeps the record's columns instead, to measure what the full axis is
     worth. It is refused outside the baseline regime, whose batches no transform
     touches; the probe still transforms, so the invariance figures of such a run mean
     nothing.
 
-    :param revision: string with a HF repository commit pin; None goes to HEAD.
-    :param cache_dir: the local cache path ``paths.base_data_dir``;
-        the hub snapshot itself is set by ``HF_HUB_CACHE`` env variable.
-    :param method: the ``augmentation`` transforms the training batches under symm groups,
-        ``symm_loss`` leaves them alone.
-    :param augmentation_scheme: the symmetry group, one of `src.symmetry.SCHEMES`;
-        only used here when method is augmentation.
-    :param transform_kwargs: the knobs of `~src.data.components.augmentation.make_transform`,
-        shared with the SCL and the invariance probe, whose configs interpolate this node.
-    :param nconstituents: how many constituents to keep by leading pT for each jet.
-    :param features: the data features that the model consumes, ordered.
-    :param n_folds: setting this to 1 uses the record's own train and validation splits;
-        k >= 2 pools them and splits them again, with `fold_idx` choosing which fold is served.
-    :param kfold_seed: fixes the kfold splitting so its reproducible.
-    :param fold_idx: the fold served, counted from zero, which train.py and eval.py derive
-        from their `fold` knob; ignored at n_folds 1.
+    :param revision: the record's commit on the hub; None takes its head.
+    :param cache_dir: where the record's loader caches its processed jets
+        (``${paths.base_data_dir}/hf``); ``HF_HUB_CACHE`` sets where the hub snapshot
+        lands.
+    :param method: under ``augmentation`` the training batches are transformed by the
+        group of *augmentation_scheme*; under ``symm_loss`` they are not, and the
+        training and validation batches keep every column for the SCL.
+    :param augmentation_scheme: the symmetry group, one of `src.symmetry.SCHEMES`, read
+        here under ``augmentation`` alone.
+    :param transform_kwargs: the keyword arguments of
+        `~src.data.components.augmentation.make_transform`, which the SCL and the
+        invariance probe read from this node too.
+    :param nconstituents: the number of leading constituents by p_T kept per jet.
+    :param features: the record columns the model reads, in its order.
+    :param n_folds: 1 serves the record's own training and validation splits; k >= 2
+        pools them and serves fold `fold_idx` of k.
+    :param kfold_seed: fixes the folds.
+    :param fold_idx: the fold served, counted from zero, which ``src/train.py`` and
+        ``src/eval.py`` derive from ``fold``; ignored at ``n_folds`` 1.
     :param full_axis: keep the record's axis columns rather than rebasing them.
-    :param test_split: ``validation`` serves at test time the validation jets that fit
-        validates on, those of fold `fold_idx` under folds, so that a checkpoint is
-        selected without the test split.
+    :param test_split: under ``validation`` the test pass serves the validation jets of
+        the fit, those of fold `fold_idx` under folds, so that a checkpoint is selected
+        without the test split.
     """
 
     # Test batches keep all 16 record columns whatever the model reads, so that the
@@ -134,7 +137,6 @@ class HLS4MLDataModule(LightningDataModule):
         self.revision = revision
         self.cache_dir = cache_dir
 
-        # data processing
         self.method = method
         self.augmentation_scheme = augmentation_scheme
         self.transform_kwargs = dict(transform_kwargs or {})
@@ -144,17 +146,15 @@ class HLS4MLDataModule(LightningDataModule):
         self.full_axis = full_axis
         self.test_split = test_split
 
-        # dataloader hyperparameters
         self.batch_size = batch_size
         self.num_workers = num_workers
         self.pin_memory = pin_memory
 
-        # folding
         self.n_folds = n_folds
         self.kfold_seed = kfold_seed
         self.fold_idx = fold_idx
 
-        # Filled at instantiation.
+        # Filled on first use: the record by _ensure_record(), the datasets by setup().
         self.record = None
         self.data_train: HLS4MLDataset | None = None
         self.data_val: HLS4MLDataset | None = None
@@ -180,8 +180,8 @@ class HLS4MLDataModule(LightningDataModule):
 
     @property
     def norm_scales(self) -> dict[str, float] | None:
-        """Per-feature factors that return the normalised values to GeV, None until the
-        record has its normalisation."""
+        """Per-feature factors that return the normalised values to physical units (GeV,
+        radians), None until the record has its normalisation."""
         params = None if self.record is None else self.record.norm_params
         return (
             None
@@ -226,10 +226,10 @@ class HLS4MLDataModule(LightningDataModule):
         ]
 
     def _ensure_record(self):
-        """Fetch the record and instantiate the pipeline it comes with.
+        """Fetch the record and instantiate the loader it comes with.
 
-        Because the record comes with its own dataloader, we need to insert the root
-        path of the that dataloader into sys. That's what 'root' refers to here.'
+        The snapshot root goes on ``sys.path``, since the record's config targets its
+        own ``loader`` package.
         """
         if self.record is not None:
             return self.record
@@ -277,7 +277,7 @@ class HLS4MLDataModule(LightningDataModule):
         """The shuffled training dataset, transformed online if the run augments."""
         transform = self._train_transform(indices)
         shuffler = torch.Generator().manual_seed(torch.initial_seed())
-        # Keep either the transformed set of features or the whole set of features.
+        # A transform reads every column and reduces its own output (_reduce_after).
         x = _reduce(x, indices, self._keeps_full_width or transform is not None)
         return self._dataset(x, y, shuffler=shuffler, transform=transform)
 
@@ -294,7 +294,7 @@ class HLS4MLDataModule(LightningDataModule):
 
     @property
     def _keeps_full_width(self) -> bool:
-        """Keep all the features if the methods is symmetry loss."""
+        """Whether the fit batches keep every column, which the SCL transforms."""
         return self.method == "symm_loss"
 
     def _train_transform(self, indices: list[int] | None) -> Transform | None:
@@ -332,7 +332,7 @@ class HLS4MLDataModule(LightningDataModule):
     def _kfold_split(
         self, x_all: torch.Tensor, y_all: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Slice the pooled jets into the training and validation halves of fold_idx."""
+        """Slice the pooled jets into the training and validation parts of fold_idx."""
         train_idx, val_idx = fold_indices(
             len(x_all), self.n_folds, self.kfold_seed, self.fold_idx
         )
@@ -348,10 +348,10 @@ class HLS4MLDataModule(LightningDataModule):
         return HLS4MLDataset(x.float(), y.float(), batch_size=self.batch_size, **kwargs)
 
     def _make_dataloader(self, dataset: HLS4MLDataset, num_workers: int) -> DataLoader:
-        """Make the loader for each of the train, validation, and test data.
+        """A loader whose elements are the batches the dataset forms itself.
 
-        The dataset batches internally. An element of this loader is one batch. The
-        workers draw independently and hence persist throughout the epoch.
+        Workers persist across epochs, so that their copy of the shuffler advances;
+        fresh forks would replay the first permutation every epoch.
         """
         return DataLoader(
             dataset=dataset,
@@ -363,10 +363,8 @@ class HLS4MLDataModule(LightningDataModule):
         )
 
 
-# Helper methods
-# --------------
 def compose_record_config(root: str, overrides: list) -> DictConfig:
-    """Compose the configuration tree that is shipped with the record."""
+    """Compose the record's own config tree, the running Hydra set aside meanwhile."""
     config_dir = str(Path(root) / "configs")
     outer = GlobalHydra.instance().hydra
     GlobalHydra.instance().clear()
@@ -380,13 +378,8 @@ def compose_record_config(root: str, overrides: list) -> DictConfig:
 
 
 def _reduce_after(transform: Transform, indices: list[int]) -> Transform:
-    """Wrapper for the data augmentation transformations.
-
-    :param transform: The data augmentation method that performs the transformation on
-        the data; takes all the features of the data set.
-    :param indices: List of integers that specified the list of features that the model
-        actually uses in its training.
-    """
+    """Wrap *transform*, which reads every record column, to return the columns
+    *indices* alone."""
 
     def reduced(x: torch.Tensor) -> torch.Tensor:
         return transform(x)[:, :, indices]

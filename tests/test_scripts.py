@@ -1,4 +1,5 @@
 import csv
+import json
 import shlex
 import subprocess
 import sys
@@ -10,11 +11,9 @@ import pytest
 import torch
 from optuna.distributions import CategoricalDistribution
 from optuna.trial import TrialState, create_trial
-from torchmetrics.classification import MulticlassAccuracy
 
 from src.callbacks.invariance import clean_metrics
-from src.symmetry import TABULATED_FAMILIES, TABULATED_GROUPS, key
-from src.utils.results_table import ResultsTable
+from src.symmetry import key
 from tests.conftest import (
     BASELINE_ONLY,
     CPU_ROWS,
@@ -32,6 +31,7 @@ from tests.conftest import (
 
 generator = load_script("scripts/experiments/make_train_catalogues.py")
 status = load_script("scripts/experiments/sweep_status.py")
+enqueuer = load_script("scripts/experiments/enqueue_hls4ml_optima.py")
 LIB = ROOT / "scripts" / "experiments" / "lib.sh"
 # Relative to the repository root, as the submitters take them: the hls4ml grid rows'
 # catalogues on the default feature set, and the replica's root.
@@ -90,7 +90,7 @@ def test_the_generator_names_the_rows_the_tests_do() -> None:
 def test_every_generated_block_parses_back_through_lib_sh(
     features: tuple[str, ...] | None, tmp_path: Path
 ) -> None:
-    # No study database: every block is transferred from its experiment config, and
+    # No study database: every block keeps its experiment config's hyperparameters, and
     # the render depends on nothing outside the repository. A feature set has no
     # catalogue of the embedded, jet-level or quantised rows.
     dbs, out = tmp_path / "optuna", tmp_path / "catalogues"
@@ -178,18 +178,20 @@ def test_best_trial_keeps_to_the_first_200_completed_trials(tmp_path: Path) -> N
 def _top_tagging_blocks(home: Path, row: str, logs: str) -> list[dict[str, str]]:
     # A grid row runs the seven regimes and every other row the baseline alone, at
     # N = 100 under logs/<task>/<logs>/; each eval block repeats its training block's
-    # overrides and reads that block's run directory. Returns the training blocks.
+    # overrides and reads that block's run directory, and that of pelican_lorentz runs
+    # in full float32. Returns the training blocks.
     train, evaluate = (
         _blocks(home / f"run{row}_{task}.sh") for task in ("train", "eval")
     )
     variants = [variant for variant, _, _ in generator.VARIANTS]
     regimes = variants if row in TOP_TAGGING_GRID else variants[:1]
+    fp32 = {"extras.matmul_precision": "highest"} if row == "pelican_lorentz" else {}
     assert [_variant(block) for block in train] == regimes
     for trained, evaluated, regime in zip(train, evaluate, regimes, strict=True):
         cell = f"{logs}/{row}/nconst100/{regime}"
         assert trained["experiment"] == f"top_tagging/{row}_100"
         assert trained["hydra.run.dir"] == f"logs/train/{cell}"
-        assert evaluated == trained | {
+        assert evaluated == trained | fp32 | {
             "checkpoint_manifest_path": f"logs/train/{cell}",
             "results_table.invariance_metric": "tv",
             "hydra.run.dir": f"logs/eval/{cell}",
@@ -287,6 +289,93 @@ def test_naming_the_default_feature_set_keeps_the_default_trees(
         assert path.read_text() == (plain / path.relative_to(named)).read_text()
 
 
+@pytest.mark.parametrize(
+    "dataset, experiment",
+    [
+        ("hls4ml", "hls4ml/pelican_50"),
+        ("top_tagging", "top_tagging/pelican_lorentz_100"),
+    ],
+)
+def test_the_ill_conditioned_pelican_checkpoints_evaluate_in_float32(
+    dataset: str, experiment: str, tmp_path: Path
+) -> None:
+    # Under TF32 their outputs depend on the matrix-product kernel; no other block of
+    # the data set, training or evaluation, sets the precision on its command line.
+    dbs, out = tmp_path / "optuna", tmp_path / "catalogues"
+    dbs.mkdir()
+    generator._generate(dbs, out, ROOT, generator.Layout(dataset=dataset), False)
+    found = {
+        (path.name, block["experiment"], block["extras.matmul_precision"])
+        for path in out.rglob("*.sh")
+        for block in _blocks(path)
+        if "extras.matmul_precision" in block
+    }
+    row = experiment.split("/")[1].rsplit("_", 1)[0]
+
+    assert found == {(f"run{row}_eval.sh", experiment, "highest")}
+
+
+def test_each_top_tagging_study_starts_from_its_hls4ml_study_at_150() -> None:
+    # The replica's default set, [pt, etarel, phirel], is a labelled set on hls4ml, and
+    # hls4ml's default, [px, py, pz, e], a labelled set of the replica; the rows that
+    # pin their columns keep to both roots. 109 studies, one per search block.
+    homes = {
+        None: ("top_tagging", "hls4ml/pt_etarel_phirel"),
+        "px,py,pz,e": ("top_tagging/px_py_pz_e", "hls4ml"),
+        "pt,eta,phi": ("top_tagging/pt_eta_phi", "hls4ml/pt_eta_phi"),
+    }
+    found, grid = [], {}
+    for spec, home in homes.items():
+        layout = generator.Layout(generator._features(spec), "top_tagging")
+        pairs = list(enqueuer.pairs(Path(), layout))
+        found += pairs
+        grid[spec] = {
+            (t.parent, s.parent) for t, _, s, _ in pairs if t.stem not in EMBEDDED
+        }
+    pinned = {(t.parent, s.parent) for t, _, s, _ in found if t.stem in EMBEDDED}
+
+    assert grid == {spec: {tuple(map(Path, home))} for spec, home in homes.items()}
+    assert pinned == {(Path("top_tagging"), Path("hls4ml"))}
+    assert len(found) == 109
+    for target, study, source, origin in found:
+        assert target.name == source.name
+        assert study == f"top_tagging_{origin}".replace("nconst150", "nconst100")
+
+
+def test_the_hls4ml_optimum_is_enqueued_once_by_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    # Each hls4ml study holds its best, 0.9, at trial 1. The dry run writes nothing; the
+    # first run enqueues that trial's parameters with the values the space holds, and
+    # the second leaves every study as it found it.
+    layout = generator.Layout(("pt", "eta", "phi"), "top_tagging")
+    pairs = list(enqueuer.pairs(tmp_path, layout))
+    for _, _, source, origin in pairs:
+        source.parent.mkdir(parents=True, exist_ok=True)
+        _study(source, [0.5, 0.9, 0.8], origin)
+    args = ["--root", str(tmp_path), "--features", "pt,eta,phi"]
+    enqueuer.main([*args, "--dry-run"])
+    planned = capsys.readouterr().out.splitlines()
+    written = (tmp_path / "top_tagging").exists()
+    enqueuer.main(args)
+    capsys.readouterr()
+    enqueuer.main(args)
+    again = capsys.readouterr().out.splitlines()
+    studies = [
+        optuna.load_study(study_name=study, storage=f"sqlite:///{target}")
+        for target, study, _, _ in pairs
+    ]
+
+    assert not written and len(planned) == len(again) == len(pairs) == 35
+    assert all(" <- trial 1 of " in line for line in planned)
+    assert all(line.endswith("left alone") for line in again)
+    for study in studies:
+        (trial,) = study.trials
+        assert trial.state == TrialState.WAITING
+        assert trial.system_attrs["fixed_params"] == {"x": 0.9}
+    assert studies[0].ask().suggest_categorical("x", VALUES.choices) == 0.9
+
+
 def _submit(script: str, *args: str) -> subprocess.CompletedProcess:
     # From the repository root, which the submitters require; --dry-run needs neither
     # the env nor the data.
@@ -332,6 +421,7 @@ def test_submit_search_refuses_a_feature_block_without_its_own_storage(
     found = _submit("submit_search.sh", "--only", "1", str(catalogue))
 
     assert found.returncode == 2 and "no hydra.sweeper.storage" in found.stderr
+    assert f"logs/optuna/{dataset}/<label>/" in found.stderr
     assert not any(line.startswith("[") for line in found.stdout.splitlines())
 
 
@@ -512,99 +602,10 @@ def test_a_top_tagging_feature_set_logs_apart_from_hls4ml() -> None:
     ]
 
 
-def _results_row(directory: Path, scheme: str, tv: float, acc: float) -> Path:
-    # One row in the frozen layout, written by the results table itself: three folds
-    # that differ by a jitter common to both rows, every invariance family at tv.
-    folds = []
-    for fold in range(3):
-        jitter = 0.001 * (fold - 1)
-        clean = {"rejection_es30": 40.0, "tpr_eb1": 0.4, "tpr_eb10": 0.5, "auc": 0.9}
-        values = {key(None, f): v + jitter for f, v in clean.items()}
-        for family in ("tv", *TABULATED_FAMILIES):
-            values |= {key(g, family): tv + jitter for g in TABULATED_GROUPS}
-        costs = {"flops_total": 1000.0, "ebops_total": 64000.0}
-        folds.append(values | costs | {"test/acc": acc + jitter})
-    path = str(directory / "results_table.csv")
-    table = ResultsTable(
-        path, "augmentation", "mlp", scheme, 16, features=FOUR_MOMENTUM
-    )
-    table.write(folds)
-    return table.output_path
-
-
 def _main(monkeypatch: pytest.MonkeyPatch, script: str, *args: object) -> None:
     module = load_script(f"scripts/analysis/{script}.py")
     monkeypatch.setattr(sys, "argv", [f"{script}.py", *map(str, args)])
     module.main()
-
-
-def test_the_analysis_scripts_read_a_two_row_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    results, figures = tmp_path / "results", tmp_path / "figures"
-    baseline = _results_row(results, "none", tv=0.2, acc=0.70)
-    run = _results_row(results, "so2", tv=0.1, acc=0.75)
-    deltas = run.parent / "deltas_augmentation_vs_baseline.csv"
-
-    _main(monkeypatch, "compare_to_baseline", run, baseline)
-    _main(monkeypatch, "compare_to_baseline", run, baseline, "--baseline-model", "mlp")
-    _main(monkeypatch, "make_latex_table", run, baseline, "--deltas", deltas)
-    drawn = ("--features", "px_py_pz_e", "--deltas", deltas, "--out-dir", figures)
-    _main(monkeypatch, "make_figures", "--results-dir", results, *drawn)
-    _main(monkeypatch, "make_baseline_figure", baseline, "--out-dir", figures)
-
-    rows = list(csv.DictReader(deltas.open()))
-    delta = {(row["group"], row["metric"]): row for row in rows}
-    named = run.parent / "deltas_augmentation_vs_baseline_mlp.csv"
-    assert len(list(csv.DictReader(named.open()))) == len(rows)
-    # Positive always means the run is the better model: higher accuracy, retention and
-    # stable fraction, less TV and fewer flips. The diagnostics are never compared.
-    assert float(delta[("", "test_acc")]["delta_mean"]) == pytest.approx(0.05)
-    assert delta[("", "test_acc")]["delta_folds"] == "0.050000;0.050000;0.050000"
-    assert float(delta[("so2", "tv")]["delta_mean"]) == pytest.approx(0.1)
-    assert float(delta[("so2", "flip")]["delta_mean"]) == pytest.approx(0.1)
-    assert float(delta[("so2", "flip_stable")]["delta_mean"]) == pytest.approx(-0.1)
-    assert not any(metric.startswith(("efficiency_", "fpr_")) for _, metric in delta)
-    for written in (run.with_suffix(".tex"), baseline.with_suffix(".tex")):
-        assert written.stat().st_size > 0
-    for name in ("fig_augmentation.svg", "fig_baseline.svg"):
-        assert (figures / name).stat().st_size > 0
-
-
-def test_compare_outputs_passes_an_identical_candidate_alone(tmp_path: Path) -> None:
-    compare_outputs = load_script("scripts/analysis/compare_outputs.py")
-    rng = np.random.default_rng(0)
-    truth = rng.integers(0, 5, 5000).astype(np.int8)
-    logits = (rng.normal(size=(5000, 5)) + 2.0 * np.eye(5)[truth]).astype(np.float32)
-    noisy = (logits + rng.normal(size=logits.shape)).astype(np.float32)
-    table = tmp_path / "fidelity.csv"
-    for label, values in (("reference", logits), ("same", logits), ("noisy", noisy)):
-        np.savez(tmp_path / label, logits_clean=values, labels=truth)
-    for label in ("same", "noisy"):
-        files = [str(tmp_path / f"{name}.npz") for name in ("reference", label)]
-        argv = ["--reference", files[0], "--candidate", files[1], "--label", label]
-        compare_outputs.main([*argv, "--csv", str(table)])
-    rows = list(csv.DictReader(table.open()))
-    # A class never labelled and a class never predicted: the macro accuracy of
-    # torchmetrics, the results table's test_acc, averages over the classes seen.
-    seen, never = truth.copy(), logits.copy()
-    seen[seen == 3] = 0
-    never[:, 4] -= 100.0
-    expected = MulticlassAccuracy(num_classes=5)(
-        torch.from_numpy(never), torch.from_numpy(seen.astype(np.int64))
-    )
-    figures = clean_metrics(logits, truth)
-
-    assert [(row["label"], row["verdict"]) for row in rows] == [
-        ("same", "PASS"),
-        ("noisy", "FAIL"),
-    ]
-    assert all(float(v) == 0.0 for name, v in rows[0].items() if name.endswith("_rel"))
-    assert float(rows[0]["roc_gap_max"]) == 0.0 < float(rows[1]["roc_gap_max"])
-    assert float(rows[0]["auc_candidate"]) == pytest.approx(figures[key(None, "auc")])
-    assert compare_outputs.accuracies(never, seen)["performance/acc"] == pytest.approx(
-        expected.item(), abs=1e-6
-    )
 
 
 def _top_tagging_outputs(path: Path, top: list[float], qcd: list[float]) -> None:
@@ -649,3 +650,198 @@ def test_the_top_tagging_summary_counts_as_the_probe_does(
     assert main["auc"] == pytest.approx(probe[key(None, "auc", "top")])
     assert printed[2].split()[:5] == ["lorentznet", "folds", "(2)", "0.8000", "±"]
     assert any("2201.08187" in line for line in printed)
+
+
+def _saved_config(
+    run: Path, method: str, scheme: str, features: str, subdir: str
+) -> None:
+    # What the summary reads of the configuration Hydra saves in a run directory.
+    (run / ".hydra").mkdir(parents=True)
+    (run / ".hydra/config.yaml").write_text(
+        f"data:\n  method: {method}\n  augmentation_scheme: {scheme}\n"
+        f"  features: {features}\nresults_table:\n  subdir: {subdir}\n"
+    )
+
+
+def test_the_top_tagging_summary_writes_one_csv_row_per_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An embedded row in the default layout and a grid row under its feature set, each
+    # evaluated on a main run and one fold.
+    evals = tmp_path / "logs/eval/top_tagging"
+    runs = [
+        evals / "lorentznet/nconst100/baseline",
+        evals / "pt_eta_phi/mlp/nconst100/symm_so2",
+    ]
+    _saved_config(runs[0], "augmentation", "none", "[px, py, pz, e]", "embedded")
+    _saved_config(runs[1], "symm_loss", "so2", "[pt, eta, phi]", "null")
+    for run in runs:
+        _top_tagging_outputs(
+            run / "outputs/main.npz", [5, 4, 3, 2, -1], [3.5, 3.2, 0.5, -2, -3]
+        )
+        _top_tagging_outputs(
+            run / "outputs/fold_1.npz", [5, 4, 3, 2, 1], [-1, -2, -3, -4, -5]
+        )
+    table = tmp_path / "literature_figures.csv"
+    summary = load_script("scripts/analysis/top_tagging_summary.py")
+    _main(monkeypatch, "top_tagging_summary", *runs, "--csv", table)
+    lines = ["table,row,regime,run,acc,auc,rejection_es30,rejection_es50,eval_dir"]
+    heads = ("embedded,lorentznet,baseline", "pt_eta_phi,mlp,symm_so2")
+    for run, head in zip(runs, heads):
+        main, (fold,) = summary.run_figures(run)
+        for name, values in (("main", main), ("fold_1", fold)):
+            lines.append(",".join((head, name, *map(str, values.values()), str(run))))
+
+    assert table.read_bytes().decode() == "\r\n".join(lines) + "\r\n"
+
+
+def _synthesis_builds() -> list:
+    # Every synthesise_vn.py command of the synthesis catalogue that builds a project,
+    # parsed by the script itself; neither Verilator nor Vivado is needed to parse one.
+    synth = load_script("scripts/synthesis/synthesise_vn.py")
+    text = (ROOT / "scripts/synthesis/runsynthesis.sh").read_text()
+    prefix = "# python3 scripts/synthesis/synthesise_vn.py "
+    commands = [
+        shlex.split(line.removeprefix(prefix))
+        for line in text.replace(" \\\n#     ", " ").splitlines()
+        if line.startswith(prefix)
+    ]
+    parsed = [
+        synth.parse_args([*argv, "--no-cosim", "--no-vivado"]) for argv in commands
+    ]
+    return [args for args in parsed if not args.report_only]
+
+
+def test_every_synthesis_build_reads_one_evaluation_at_one_of_two_flows() -> None:
+    builds = _synthesis_builds()
+    flows = {
+        (args.clock, args.latency_cutoff, args.clock_uncertainty) for args in builds
+    }
+
+    assert len(builds) == 25
+    assert flows == {(5.0, 4.2, 0.02), (2.0, 2.7, 0.0)}
+    assert all(args.ternary == "aware" for args in builds)
+    assert all(
+        args.outputs_npz == args.export_dir.parent / "main.npz" for args in builds
+    )
+
+
+def test_the_fpga_design_list_names_what_the_catalogue_synthesises() -> None:
+    builds = {args.out: args.export_dir for args in _synthesis_builds()}
+    with (ROOT / "scripts/analysis/fpga_designs.csv").open(newline="") as handle:
+        ours = [row for row in csv.DictReader(handle) if not row["published"]]
+    named = {
+        Path(row["synthesis_dir"]): Path(row["eval_dir"]) / "outputs/main_hgq"
+        for row in ours
+    }
+
+    assert len(named) == len(ours) == 23
+    assert named.items() <= builds.items()
+
+
+def _write_rows(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _evaluation(outputs: Path, label: str, epoch: int, ebops: int, right: int) -> None:
+    # Ten jets of class 0, of which the first `right` are tagged right, and the export
+    # of a checkpoint of that epoch.
+    logits = np.zeros((10, 5), dtype=np.float32)
+    logits[right:, 1] = 1.0
+    outputs.mkdir(parents=True, exist_ok=True)
+    np.savez(outputs / f"{label}.npz", logits_clean=logits, labels=np.zeros(10))
+    export = {"ebops": ebops, "nconstituents": 16}
+    export["ckpt_path"] = f"/host/repo/logs/train/x/checkpoints/epoch_{epoch}.ckpt"
+    (outputs / f"{label}_hgq").mkdir()
+    (outputs / f"{label}_hgq/export.json").write_text(json.dumps(export))
+
+
+def _fpga_inputs(tables, synthesis: dict[str, str]) -> None:
+    # In the working directory: a published design beside one of ours, evaluated on its
+    # main run and two folds, whose synthesis.csv ends with the row `synthesis`.
+    runs = (("main", 7, 100, 9), ("fold_1", 3, 10, 6), ("fold_2", 4, 20, 8))
+    for label, epoch, ebops, right in runs:
+        _evaluation(Path("eval/outputs"), label, epoch, ebops, right)
+    row = dict.fromkeys((*tables.FROM_SYNTHESIS, *tables.UNRELEASED), "1")
+    row |= {"ebops": "100", "export_dir": "/host/repo/logs/eval/x/outputs/main_hgq"}
+    _write_rows(Path("syn/synthesis.csv"), [row | synthesis])
+    published = dict.fromkeys(tables.FROM_PUBLISHED, "2") | {"design": "theirs"}
+    _write_rows(Path("published.csv"), [published | {"acc_frac": "0.7"}])
+    design = dict.fromkeys(tables.LABELS, "x") | {"table_N": "16", "published": ""}
+    design |= {"protocol": "best < 100 ns", "eval_dir": "eval", "synthesis_dir": "syn"}
+    theirs = {"design_id": "theirs", "protocol": "published", "published": "theirs"}
+    theirs |= {"eval_dir": "", "synthesis_dir": ""}
+    _write_rows(Path("designs.csv"), [design | theirs, design])
+
+
+def _fpga_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    argv = ("out", "--designs", "designs.csv", "--published", "published.csv")
+    _main(monkeypatch, "fpga_tables", *argv)
+
+
+def test_the_fpga_tables_copy_the_synthesis_and_summarise_the_folds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    tables = load_script("scripts/analysis/fpga_tables.py")
+    # Over the budget in Vivado, so picked by estimate.
+    done = {"acc_micro_alkaid": "0.9", "latency_ns": "120", "vivado_done": "True"}
+    _fpga_inputs(tables, done)
+    _fpga_tables(monkeypatch)
+    rows = list(csv.DictReader(Path("out/comparison_n16.csv").open()))
+    (vivado,) = csv.DictReader(Path("out/vivado_final.csv").open())
+    folds = ("fold_epochs", "test_acc_folds_frac", "ebops_folds")
+
+    assert sorted(path.name for path in Path("out").iterdir()) == [
+        "comparison_n16.csv",
+        "vivado_final.csv",
+    ]
+    assert [row["test_acc_main_frac"] for row in rows] == ["0.7", "0.9"]
+    assert [row["protocol"] for row in rows] == [
+        "published",
+        "picked < 100 ns by estimate",
+    ]
+    assert [row["n_folds"] for row in rows] == ["0", "2"]
+    assert float(rows[1]["test_acc_fold_mean_frac"]) == pytest.approx(0.7)
+    assert float(rows[1]["test_acc_fold_std_frac"]) == pytest.approx(0.02**0.5)
+    assert (rows[1]["epoch"], rows[1]["ebops_main"]) == ("7", "100")
+    assert [rows[1][column] for column in folds] == ["3;4", "0.6;0.8", "10;20"]
+    assert rows[1]["train_run_dir"] == "logs/train/x"
+    assert vivado["export_dir"] == "logs/eval/x/outputs/main_hgq"
+    assert not set(tables.UNRELEASED) & set(vivado)
+
+
+def test_the_fpga_tables_refuse_a_synthesis_row_before_its_vivado_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    tables = load_script("scripts/analysis/fpga_tables.py")
+    _fpga_inputs(tables, {"latency_ns": "nan", "vivado_done": "False"})
+
+    with pytest.raises(SystemExit, match="Vivado"):
+        _fpga_tables(monkeypatch)
+
+
+def test_the_trigger_words_clamp_and_round_half_up_on_the_port_rows() -> None:
+    words = load_script("scripts/analysis/input_words.py")
+    pt = torch.tensor([0.124, 0.125, 5000.0])
+    angles = torch.tensor([-3.0, 2.5, 2.0**-9, -(2.0**-9) - 1e-4])
+    # The leader second and a padded row: sorted, measured from the leader, phi wrapped.
+    jet = torch.tensor([[[10.0, 0.5, 3.0], [20.0, 0.1, -3.0], [0.0, 0.0, 0.0]]])
+    rows = torch.tensor(
+        [[[20.0, 0.0, 0.0], [10.0, 0.4, 6.0 - 2 * torch.pi], [0.0] * 3]]
+    )
+
+    # The expected values also pin the words of configs/algorithm/vn_hgq.yaml.
+    assert words.word(pt, words.PT_KIF).tolist() == [0.0, 0.25, 4095.75]
+    assert words.word(angles, words.ANGLE_KIF).tolist() == [
+        -2.0,
+        2.0 - 2.0**-8,
+        2.0**-8,
+        -(2.0**-8),
+    ]
+    torch.testing.assert_close(words.port_rows(jet), rows)

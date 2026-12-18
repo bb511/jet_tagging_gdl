@@ -2,9 +2,8 @@
 # ========================================================================
 # PELICAN HYPERPARAMETER SEARCH COMMANDS
 # ========================================================================
-# One Optuna driver per constituent count: 3 studies, on the same search space
-# and the same 200-trial budget the other architectures get, so the baselines
-# stay comparable. PELICAN builds its inputs out of the pairwise Minkowski
+# One Optuna driver per constituent count: 3 studies, on one search space and
+# the 200-trial budget of every row, so the baselines stay comparable. PELICAN builds its inputs out of the pairwise Minkowski
 # products, and with the beams appended its exact symmetry is SO(2) about the
 # beam axis, so it embeds the symmetry rather than acquiring it and is searched
 # at baseline only, never under augmentation or the SCL. The beam boosts, SO(3)

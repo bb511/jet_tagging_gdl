@@ -173,7 +173,7 @@ coordinateSummary[] := With[{base = AssociationMap[readTable[# <> "/results_tabl
        Sequence @@ Table[s -> Round[100 findRow[base[s], m, n]["test_acc_mean"], 0.01], {s, featureSets}]|>,
       {m, {"deepsets", "mlp", "jetformer", "linformer", "jedi_linear"}}, {n, ns}]]]];
 
-(* The twins: accuracy of a row minus that of its twin with a larger exact group, in points. *)
+(* The twins: accuracy of the first row of each pair minus that of the second, in points. *)
 twins = {{"lloca_z", "lloca_so2"}, {"pelican", "pelican_lorentz"},
    {"lgatr_slim", "lgatr_slim_lorentz"}, {"lloca_so2", "lloca_so3"}, {"lloca_z", "lloca_lorentz"}};
 twinDeltas[] := With[{emb = readTable["embedded/results_table_baseline.csv"]},
@@ -190,3 +190,103 @@ ceilingComparison[] := With[{emb = readTable["embedded/results_table_baseline.cs
        "dauc" -> Round[r["auc_mean"] - bdt["auc_mean"], 0.0001],
        "rejection ratio" -> Round[r["rejection_es30_mean"]/bdt["rejection_es30_mean"], 0.01]|>],
      {m, {"pelican", "lgatr_slim", "lloca_z", "vn"}}]]];
+
+(* The counts and ranges the text of section 5 quotes, in its order, as strings at its
+   precision: accuracies and their changes in per cent, TV ratios as fractions. *)
+rounded[x_, d_] := ToString[NumberForm[N[x], {Infinity, d}]];
+sci[x_] := ToString[ScientificForm[N[x], {2, 1}, NumberPadding -> {"", "0"},
+    NumberFormat -> (Row[{#1, "e", #3}] &)]];
+minMax[pts_, key_, d_] := rounded[MinMax[Lookup[pts, key]], d];
+routes = {"augmentation", "symm_loss"};
+absoluteSets = {"px_py_pz_e", "pt_eta_phi"};
+gridModels = Cases[costSpecs, {m_, "grid", __} :> m];
+
+(* The points of Figure 3 with their feature sets; those of given sets, routes and groups;
+   the range over these of how far the median TV ratio falls below one, in per cent; the
+   TV a point reaches. *)
+setPoints[] := Flatten[Table[Append[#, "set" -> s] & /@ regimePoints[s], {s, featureSets}], 1];
+among[pts_, sets_, methods_, groups_] := Select[pts,
+   MemberQ[sets, #set] && MemberQ[methods, #method] && MemberQ[groups, #group] &];
+lowered[pts_, sets_, methods_, groups_] := Round[MinMax[Table[100 (1 - Median[Lookup[
+        among[pts, {s}, {m}, {g}], "ratio"]]), {s, sets}, {m, methods}, {g, groups}]]];
+pointTV[p_] := p["ratio"] findRow[readTable[p["set"] <> "/results_table_baseline.csv"],
+     p["model"], p["n"]][p["group"] <> "_tv_mean"];
+
+(* Section 5.2: the cylindrical-relative set. *)
+relativeReadings[p_] := With[{rel = {"pt_etarel_phirel"}, aug = {"augmentation"}, scl = {"symm_loss"}}, <|
+    "cylindrical-relative baselines: TV under the boost" -> rounded[MinMax[Lookup[
+        readTable["pt_etarel_phirel/results_table_baseline.csv"], "lorentz_tv_mean"]], 3],
+    "cylindrical-relative, the boost learned: accuracy moved" -> minMax[among[p, rel, routes, {"lorentz"}], "dacc", 1],
+    "cylindrical-relative, SO(3) augmentation: TV ratio" -> minMax[among[p, rel, aug, {"so3"}], "ratio", 2],
+    "cylindrical-relative, SO(3) augmentation: accuracy moved" -> minMax[among[p, rel, aug, {"so3"}], "dacc", 1],
+    "cylindrical-relative, SO(3) SCL: TV ratio" -> minMax[among[p, rel, scl, {"so3"}], "ratio", 2],
+    "cylindrical-relative, SO(3) SCL: accuracy moved" -> minMax[among[p, rel, scl, {"so3"}], "dacc", 1]|>];
+
+(* Section 5.2: the Cartesian and cylindrical sets, and the points of Figure 3 in all. *)
+absoluteReadings[p_] := With[{gains = Select[p, #dacc > 1 &], low = Select[p, #ratio < 0.05 &],
+    top = First[MaximalBy[p, #dacc &]]}, <|
+   "Cartesian and cylindrical, SO(2) or the boost learned: median TV lowered (%)" ->
+    lowered[p, absoluteSets, routes, {"so2", "lorentz"}],
+   "points of Fig. 3; those with the TV raised" -> {Length[p], Count[p, x_ /; x["ratio"] > 1]},
+   "gains above 1 %: count; sets" -> {Length[gains], Union[Lookup[gains, "set"]]},
+   "largest gain: model, route, group, set, N, accuracy moved" ->
+    {top["model"], top["method"], top["group"], top["set"], top["n"], rounded[top["dacc"], 1]},
+   "TV below 5 % of the baseline's: count; sets" -> {Length[low], Union[Lookup[low, "set"]]},
+   "the same by augmentation; by the SCL: groups, models, N, accuracy moved, largest TV" -> Table[
+     With[{q = Select[low, #method == m &]}, {Union[Lookup[q, "group"]], Union[Lookup[q, "model"]],
+       Union[Lookup[q, "n"]], minMax[q, "dacc", 1], sci[Max[pointTV /@ q]]}], {m, routes}]|>];
+
+(* Section 5.2: augmentation against the SCL. *)
+routeReadings[p_] := <|
+   "SO(2), Cartesian and cylindrical: median TV lowered (%) by augmentation; by the SCL" ->
+    Table[lowered[p, absoluteSets, {m}, {"so2"}], {m, routes}],
+   "the boost, Cartesian and cylindrical: median TV lowered (%) by augmentation; by the SCL" ->
+    Table[lowered[p, absoluteSets, {m}, {"lorentz"}], {m, routes}],
+   "SO(3), all sets: median TV lowered (%) by augmentation; by the SCL" ->
+    Table[lowered[p, featureSets, {m}, {"so3"}], {m, routes}],
+   "worst accuracy moved under SO(2), the boost, SO(3): by augmentation; by the SCL" -> rounded[Table[
+      Min[Lookup[among[p, featureSets, {m}, {g}], "dacc"]], {m, routes}, {g, {"so2", "lorentz", "so3"}}], 1]|>;
+
+(* Section 5.2, Figure 4 at one N: the most accurate row, its gain in accuracy and its
+   EBOPs over the most accurate FPGA architecture's, and how far each Lorentz-exact row
+   falls below that architecture. *)
+leadAt[n_] := With[{pts = costPoints[n]}, With[{top = First[MaximalBy[pts, #acc &]],
+     best = First[MaximalBy[Select[pts, #family == "grid" &], #acc &]]},
+    <|"model" -> top["model"], "gain" -> top["acc"] - best["acc"], "ebops" -> top["ebops"]/best["ebops"],
+     "below" -> best["acc"] - Lookup[Select[pts, #group == "all" &], "acc"]|>]];
+costReadings[] := With[{pts = Flatten[costPoints /@ ns, 1], leads = leadAt /@ ns},
+   With[{span = MinMax[Lookup[pts, "ebops"]]}, <|
+    "Fig. 4: EBOPs per jet; decades spanned" -> {sci[span], rounded[Log10[span[[2]]/span[[1]]], 1]},
+    "the five FPGA architectures: EBOPs" -> sci[MinMax[Lookup[Select[pts, #family == "grid" &], "ebops"]]],
+    "most accurate row at N = 16, 50, 150; its gain over the best FPGA architecture; EBOPs ratio" ->
+     {Lookup[leads, "model"], rounded[Lookup[leads, "gain"], 1], Round[Lookup[leads, "ebops"]]},
+    "Lorentz-exact rows: EBOPs; accuracy below the best FPGA architecture" ->
+     {sci[MinMax[Lookup[Select[pts, #group == "all" &], "ebops"]]], rounded[MinMax[Lookup[leads, "below"]], 1]}|>]];
+
+(* Section 5.3: the baseline accuracy of each FPGA architecture, keyed by {set, model, N}. *)
+baselineAccuracies[] := Association[Flatten[Table[With[{t = readTable[s <> "/results_table_baseline.csv"]},
+      Table[{s, m, n} -> 100 findRow[t, m, n]["test_acc_mean"], {m, gridModels}, {n, ns}]], {s, featureSets}]]];
+coordinateReadings[] := With[{a = baselineAccuracies[], rel = "pt_etarel_phirel"}, <|
+    "cylindrical-relative minus Cartesian; minus cylindrical: baseline accuracy" -> rounded[Table[MinMax[
+        Table[a[{rel, m, n}] - a[{s, m, n}], {m, gridModels}, {n, ns}]], {s, absoluteSets}], 1],
+    "most minus least accurate FPGA architecture at N = 16, 50, 150: Cartesian; cylindrical; cylindrical-relative" ->
+     rounded[Table[Max[#] - Min[#] &[Table[a[{s, m, n}], {m, gridModels}]], {s, featureSets}, {n, ns}], 1],
+    "JetFormer, cylindrical-relative minus cylindrical at N = 16, 50, 150" ->
+     rounded[Table[a[{rel, "jetformer", n}] - a[{"pt_eta_phi", "jetformer", n}], {n, ns}], 1],
+    "PELICAN, L-GATr-slim and LLoCa_SO(2): smallest TV under the boost" -> rounded[Min[Lookup[Select[
+        readTable["embedded/results_table_baseline.csv"], MemberQ[{"pelican", "lgatr_slim", "lloca_so2"}, #model] &],
+        "lorentz_tv_mean"]], 3]|>];
+
+(* Section 5.3: the fold spread of every configuration of the FPGA architectures. *)
+configRows[] := Flatten[Table[Append[#, "set" -> s] & /@ readTable[s <> "/results_table_" <> t <> ".csv"],
+    {s, featureSets}, {t, {"baseline", "augmentation", "symm_loss"}}], 2];
+widest[rows_] := With[{r = First[MaximalBy[rows, #["test_acc_std"] &]]}, {r["model"], r["method"],
+    r["augmentation_scheme"], r["set"], r["nconstituents"], rounded[100 {r["test_acc_mean"], r["test_acc_std"]}, 1]}];
+spreadReadings[] := With[{rows = configRows[]}, With[{wide = Select[rows, #["test_acc_std"] > 0.02 &]}, <|
+    "configurations; fold std above 2 %; their sets" -> {Length[rows], Length[wide], Union[Lookup[wide, "set"]]},
+    "largest fold std, baselines: model, route, group, set, N, accuracy, std" ->
+     widest[Select[rows, #method == "baseline" &]],
+    "largest fold std, all configurations" -> widest[rows]|>]];
+
+section5Readings[] := With[{p = setPoints[]}, Join[relativeReadings[p], absoluteReadings[p],
+    routeReadings[p], costReadings[], coordinateReadings[], spreadReadings[]]];

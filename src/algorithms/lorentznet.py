@@ -6,7 +6,7 @@ the signed log of its squared mass.
 
 The metric is :math:`(+, -, -, -)` and the momenta are in GeV throughout: the edge
 invariants are dimensionful and the signed log compresses them assuming that scale.
-Batches must be de-normalised before they reach this module!!!
+Batches must be de-normalised before they reach this module.
 """
 
 import torch
@@ -66,8 +66,8 @@ class LGEB(nn.Module):
     """Lorentz Group Equivariant Block: one round of message passing over a flat node
     set.
 
-    Two edge attributes enter the messages, the norm of :math:`x_i - x_j` and the product
-    :math:`x_i \\cdot x_j`.
+    Two edge attributes enter the messages: the signed logs of the Minkowski square of
+    :math:`x_i - x_j` and of the product :math:`x_i \\cdot x_j`.
 
     :param n_hidden: width of the node scalars and of the messages.
     :param c_weight: step size of the coordinate update.
@@ -94,11 +94,11 @@ class LGEB(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the updated ``(h, x)``.
 
-        :param h: hidden nodes with shape (nodes, n_hidden)
-        :param x: data 4-vector with shape (nodes, 4)
-        :param src: the source edges (edges,)
-        :param dst: the destination edges (edges,)
-        :param node_attr: the attributes associated with each node, here just (nodes, 1)
+        :param h: (nodes, n_hidden) node scalars.
+        :param x: (nodes, 4) four-vectors.
+        :param src: (edges,) source node of each edge.
+        :param dst: (edges,) destination node of each edge.
+        :param node_attr: (nodes, 1) signed log of each node's squared mass.
         """
         x_diff = x[src] - x[dst]
         m = self._messages(h, x, x_diff, src, dst)
@@ -139,10 +139,10 @@ class LGEB(nn.Module):
         The step is a combination of four-momentum differences, so it transforms like
         one and the block stays equivariant.
         """
-        # tanh bounds the gate at 1, so no step exceeds |x_diff| and the next block's signed log
-        # cannot overflow. Not the reference implementation's per-component clamp at +-100 GeV: a
-        # rotation mixes the components, so the clamp is not equivariant, and a trained gate
-        # exceeds it on most edges (flip rates of 8 to 20 % under the probe, 2026-09-03).
+        # tanh bounds the gate at 1, so no step exceeds |x_diff| and the next block's
+        # signed log cannot overflow. The reference clamps each component at +-100 GeV
+        # instead, which is not equivariant, since a rotation mixes the components, and
+        # which a trained gate exceeds on most edges.
         trans = x_diff * torch.tanh(self.phi_x(m))
         step = x.new_zeros(x.shape).index_add_(0, src, trans)
         count = x.new_zeros(x.shape).index_add_(0, src, torch.ones_like(trans))
@@ -224,8 +224,8 @@ class LorentzNetGraph(nn.Module):
         atom_mask = pmu[..., 0] != 0.0
         src, dst = self._batch_edges(atom_mask)
         # A nominally massless constituent has m^2 at the float32 rounding of
-        # E^2 - |p|^2, whose root is O(10 MeV) at 20 GeV, enough to move the logits by
-        # a per cent under a Lorentz transformation that should not shift them.
+        # E^2 - |p|^2, whose root is O(10 MeV) at 20 GeV and which a Lorentz
+        # transformation changes: a floor on the network's invariance in float32.
         scalars = psi(normsq4(pmu)).reshape(n_jets * n_constituents, 1)
         x = pmu.reshape(n_jets * n_constituents, 4)
 

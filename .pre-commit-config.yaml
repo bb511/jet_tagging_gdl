@@ -53,7 +53,7 @@ repos:
 
   # python docstring coverage checking
   - repo: https://github.com/econchick/interrogate
-    rev: 1.5.0 # or master if you're bold
+    rev: 1.5.0
     hooks:
       - id: interrogate
         exclude: ^tests/
@@ -130,5 +130,6 @@ repos:
       - id: codespell
         args:
           - --skip=logs/**,data/**
-          # fpr: the false-positive-rate families of src/symmetry.py.
-          - --ignore-words-list=fpr
+          # fpr: the false-positive-rate families of src/symmetry.py; subjet: the
+          # physics term; texline: texLine in notebooks/tables/make_tables.wls.
+          - --ignore-words-list=fpr,subjet,texline

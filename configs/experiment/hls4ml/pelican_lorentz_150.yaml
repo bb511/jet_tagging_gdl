@@ -17,16 +17,16 @@ data:
 trainer:
   precision: 32
 
-# TF32 on Ampere and later, a no-op on a V100; it keeps the fp32 range that forced precision 32.
+# TF32 on Ampere and later GPUs; it keeps the fp32 range that forced precision 32.
 extras:
   matmul_precision: high
 
 algorithm:
-  # Mean real multiplicity 49.44 of the training jets (record cache, 2026-09-13); no beams to add.
+  # Mean real multiplicity 49.44 of the training jets; no beams to add.
   nbar: 49.4
-  # Speed knob, measured in ARCHITECTURES.md ("PELICAN"): two chunks on a dedicated card.
+  # Speed knob: the dense pair tensor over the 150 slots is 89 % padding.
   n_chunks: 2
-  # Best trial of pelican_nconst150_augmentation_none: 131 of 340, val/acc_best 0.8447.
+  # The best trial of the beams-on study pelican_nconst150_augmentation_none.
   n_blocks: 5
   n_hidden: 35
   n_message: 35

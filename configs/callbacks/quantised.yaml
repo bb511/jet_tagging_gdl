@@ -1,6 +1,6 @@
 # @package callbacks
 
-# Callbacks of the quantised rows, which keep the last epoch unless a block keeps every epoch.
+# Callbacks of the quantised rows: the last epoch is kept, or every epoch under save_top_k=-1.
 defaults:
   - util@model_checkpoint: model_checkpoint
   - util@model_summary: model_summary
@@ -11,6 +11,6 @@ defaults:
 
 model_checkpoint:
   monitor: null # each epoch's file replaces the last, so best_model_path is the last epoch
-  mode: min # ModelCheckpoint.state_key holds the mode, which the util config sets to max
+  mode: min # unused without a monitor, but part of the state key the checkpoints carry
   save_top_k: 1
   save_last: false

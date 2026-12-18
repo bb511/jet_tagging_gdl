@@ -1,5 +1,5 @@
 # @package _global_
-# Tuned DeepSets at 16 constituents; data.method and data.augmentation_scheme stay CLI overrides.
+# DeepSets at 16 constituents; data.method and data.augmentation_scheme stay CLI overrides.
 defaults:
   - override /algorithm: deepsets
   - override /trainer: gpu
@@ -11,7 +11,7 @@ experiment_name: hls4ml_deepsets_nconst16
 data:
   nconstituents: 16
 
-# Widths and learning rate from the search over 16 constituents.
+# A starting point; the train catalogues carry the tuned values.
 algorithm:
   phi_layers: [64, 32, 32]
   rho_layers: [32, 16]

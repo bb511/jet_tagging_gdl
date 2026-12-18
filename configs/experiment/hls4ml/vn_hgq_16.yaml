@@ -13,11 +13,11 @@ data:
   nconstituents: 16
   # The network's own columns; required_features makes setup() refuse any other list.
   features: [pt, eta, phi]
-  # In the driver: forked loader workers do not mix with the threads JAX has started.
+  # No loader workers: forked ones do not mix with the threads JAX has started.
   num_workers: 0
   pin_memory: false
 
-# The N = 16 study's best with one block in place of two: within 0.1 points at about half the cost.
+# The vn optimum at N = 16 with one block in place of two, which cuts its cost.
 algorithm:
   num_blocks: 1
   vector_channels: 16

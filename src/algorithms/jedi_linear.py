@@ -16,11 +16,11 @@ class JEDILinearNet(nn.Module):
     s(W1 h_i + b1) + s(W2 pool_j h_j + b2); a shared layer follows, and the head reads
     the pool of the result over the jet. Both pools use one aggregation over the real
     constituents, chosen among those the DeepSets row searches, so that the two rows
-    differ in the context layer alone; padding changes nothing, and only the sum carries
-    the multiplicity to the head. The published point is the sum. The released code
-    scales each sum by a constant, which the next dense layer absorbs, and sums the
-    padded rows too. Its BatchNorm is left out: it folds into the dense layers at
-    inference and served the quantiser in training.
+    differ in the context layer alone; padding changes nothing, and every pool but the
+    maximum carries the multiplicity to the head. The published network uses the sum.
+    The released code scales each sum by a constant, which the next dense layer absorbs,
+    and sums the padded rows too. Its BatchNorm is left out: it folds into the dense
+    layers at inference and serves the quantiser in training.
 
     :param hidden: width of the projection, the two context branches and the shared
         layer.
@@ -71,10 +71,7 @@ class JEDILinearNet(nn.Module):
 
 
 class JEDILinear(JetTaggingModule):
-    """JEDI-linear in float: DeepSets with one permutation-equivariant context layer,
-
-    For more details, see (arXiv:2508.15468).
-    """
+    """JEDI-linear in float (arXiv:2508.15468), DeepSets with a context layer."""
 
     def build_net(
         self,

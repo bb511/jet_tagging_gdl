@@ -10,8 +10,8 @@ GROUPS = ("so2", "so3", "lorentz", "lorentz_iso")
 # The domain of data.augmentation_scheme: the groups, plus the unaugmented baseline.
 SCHEMES = ("none", *GROUPS)
 
-# The groups the results tables have columns for. lorentz_iso is the full-group check
-# LorentzNet  embeds. This latter one is not tabulated.
+# The groups the results tables have columns for. lorentz_iso, the check of the full
+# Lorentz group that the Lorentz-invariant rows embed, is probed but not tabulated.
 TABULATED_GROUPS = ("so2", "so3", "lorentz")
 
 # The classes of each data set, in the order of the logit columns; a datamodule carries its
@@ -41,14 +41,14 @@ class WorkingPoint(NamedTuple):
 
 
 # The rejection 1/eps_B at eps_S = 30 % (the top-tagging convention), and the TPR at
-# FPR = 1 % and 10 % (JEDI-net, Table 3).
+# FPR = 1 % and 10 % (JEDI-net, arXiv:1908.05318, Table 3).
 WORKING_POINTS = (
     WorkingPoint("es30", "signal", 0.30),
     WorkingPoint("eb1", "background", 0.01),
     WorkingPoint("eb10", "background", 0.10),
 )
 
-# Measured FLIP rates and the accuracy.
+# The flip rates and the accuracy after the transform.
 FLIP = "flip"
 FLIP_RECOVER = "flip_recover"
 FLIP_STABLE = "flip_stable"
@@ -80,12 +80,12 @@ def diagnostic_family(point: WorkingPoint) -> str:
     return f"{fixed}_transformed_{point.tag}"
 
 
-# Higher is better for the retentions, which enter the deltas. The diagnostics have no
-# better direction and never do.
+# Higher is better for the retentions. The diagnostics have no better direction.
 RETENTION_FAMILIES = tuple(retention_family(point) for point in WORKING_POINTS)
 DIAGNOSTIC_FAMILIES = tuple(diagnostic_family(point) for point in WORKING_POINTS)
 
-# The per-group families every results table carries, on the judged group and on each.
+# The per-group families of every results table, each read on the group the run is
+# judged on and on every tabulated group.
 TABULATED_FAMILIES = FLIP_FAMILIES + RETENTION_FAMILIES + DIAGNOSTIC_FAMILIES
 
 # The paired distance between the clean and the transformed softmax outputs, the default

@@ -56,11 +56,8 @@ def _mlflow_run_id(trainer: Trainer) -> str | None:
 
 
 def _manifest_run(cfg: DictConfig, trainer: Trainer) -> ManifestRun | None:
-    """This run's manifest entry, or ``None`` when it saved no checkpoint.
-
-    ``src/eval.py`` depends on loading checkpoints, so if no checkpoints are produced
-    then no evaluation can be made.
-    """
+    """This run's manifest entry, or ``None`` when it saved no checkpoint, which leaves
+    ``src/eval.py`` nothing to test."""
     if (checkpoint_path := _checkpoint_path(trainer)) is None:
         return None
     fold, best = cfg.get("fold"), trainer.callback_metrics.get("val/acc_best")
@@ -74,7 +71,7 @@ def _manifest_run(cfg: DictConfig, trainer: Trainer) -> ManifestRun | None:
 
 
 def _write_manifest(cfg: DictConfig, trainer: Trainer) -> None:
-    """Write out the results of the training for ``src/eval.py`` to pick up."""
+    """Write the run's checkpoint manifest, which ``src/eval.py`` reads."""
     run = _manifest_run(cfg, trainer)
     manifest = Manifest(
         n_folds=0 if cfg.get("fold") is None else int(cfg.data.n_folds),
@@ -145,10 +142,10 @@ def main(cfg: DictConfig) -> float:
     extras(cfg)
     metric_dict, object_dict = train(cfg)
     value = get_metric_value(metric_dict, cfg.get("optimized_metric"))
-    # A sweep runs its trials in one process, and the trainer, the module and the datamodule
-    # reference one another, so a finished trial's split tensors are cyclic garbage that only a
-    # collection frees: CPython's own trigger counts allocations, not bytes, and a driver of the
-    # 150-constituent studies grows by a dataset per trial without this.
+    # A sweep runs its trials in one process. The trainer, the module and the datamodule
+    # reference one another, so a finished trial's tensors are cyclic garbage, and
+    # CPython triggers a collection by allocation count, not by size: without this, a
+    # driver grows by a dataset per trial.
     del metric_dict, object_dict
     gc.collect()
     return value

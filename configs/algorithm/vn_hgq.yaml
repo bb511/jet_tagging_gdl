@@ -16,7 +16,7 @@ num_blocks: 1
 vector_channels: 16
 scalar_channels: 64
 invariants: 16
-tensor_invariants: 2 # three-point correlators of three kinds; 0 builds none
+tensor_invariants: 2 # correlators of two and three points, of three kinds; 0 builds none
 stream_channels: 16 # per-constituent stream; 0 builds none
 mlp_layers: 2
 gate: true # false: the mixed vectors need not wait for the scalar MLP

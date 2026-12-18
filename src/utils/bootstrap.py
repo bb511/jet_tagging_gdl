@@ -1,7 +1,6 @@
 """Bootstrap the spread of a quantity measured once per cross-validation fold.
 
-The results table uses this for two things: a percentile interval on a fold-averaged
-quantity, and a two-sided test on a per-fold difference between a run and its baseline.
+The results table uses this for a percentile interval on a fold-averaged quantity.
 """
 
 from collections.abc import Sequence
@@ -36,26 +35,3 @@ def bootstrap_ci(
         _resample_means(sample, n_boot, seed), [alpha, 1.0 - alpha]
     )
     return float(lower), float(upper)
-
-
-def bootstrap_pvalue(
-    deltas: Sequence[float], n_boot: int = 10_000, seed: int = 0
-) -> float:
-    """Two-sided paired bootstrap p-value on a series of per-fold differences.
-
-    Each element of *deltas* is one fold's value for a run minus the same fold's value
-    for its baseline. The deltas are shifted to a mean of zero, which is the null
-    hypothesis, and the p-value is the fraction of resampled means lying at least as far
-    from zero as the observed mean does.
-
-    :return: 1.0 at an observed mean of exactly zero, NaN below the two folds the
-        resampling needs.
-    """
-    sample = np.asarray(deltas, dtype=float)
-    if sample.size < 2:
-        return float("nan")
-    observed = float(sample.mean())
-    if observed == 0.0:
-        return 1.0
-    means = _resample_means(sample - observed, n_boot, seed)
-    return float(np.mean(np.abs(means) >= abs(observed)))

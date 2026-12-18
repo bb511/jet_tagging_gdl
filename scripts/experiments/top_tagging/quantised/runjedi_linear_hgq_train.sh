@@ -20,7 +20,7 @@
 # scripts/experiments/make_train_catalogues.py neither writes nor regenerates
 # this file.
 # Baseline only: the Keras step computes no SCL, and setup() refuses it.
-# The recipe is the experiment config's (7000 epochs, batches of 2790, Adam at
+# The recipe is in the configs, not the blocks (7000 epochs, batches of 2790, Adam at
 # 3e-3 under CosineRestarts, beta ramped from 2e-08 to 3e-06 through
 # algorithm.beta_schedule); a block carries its variant alone, and a checkpoint
 # every epoch, as HGQ2's ParetoFront keeps them in the published code

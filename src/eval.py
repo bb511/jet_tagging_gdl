@@ -39,13 +39,11 @@ _LABELLED = (PlottingCallback, InvarianceMetricCallback)
 
 
 def _runs_to_evaluate(cfg: DictConfig) -> list[ManifestRun]:
-    """Decide whether to compose the manifest for one run only or for a whole training.
+    """The runs to test: those of a run directory (the main run and its folds), of one
+    manifest file, or the one checkpoint ``ckpt_path`` names.
 
-    You either evaluate one set of checkpoints, or you aggregate over kfolds; this is
-    configured in the main configuration.
-
-    :raises ValueError: when neither is set, so a mistyped path fails rather than test
-        nothing.
+    :raises ValueError: when neither ``checkpoint_manifest_path`` nor ``ckpt_path`` is
+        set.
     """
     path = cfg.get("checkpoint_manifest_path")
     if path:
@@ -77,11 +75,8 @@ def _selects(cfg: DictConfig, runs: list[ManifestRun]) -> bool:
 
 
 def _aggregated_labels(runs: list[ManifestRun]) -> set[str]:
-    """Select which of the runs are considered and aggregated for the results table.
-
-    This is done so the main run is not mixed with the folds, since this would double-
-    count jets.
-    """
+    """The labels of the runs the results row summarises: the folds alone whenever any
+    exist, so that no test jet is counted twice."""
     folds = {run.fold_label for run in runs if run.fold_idx is not None}
     return folds or {run.fold_label for run in runs}
 
@@ -126,7 +121,8 @@ def _test_checkpoint(
 
     ckpt_path = run.checkpoint_path
     log.info(f"[{run.fold_label}] Testing {ckpt_path}")
-    # weights_only=False: the hyperparameters are plain containers, torch.load 2.6 rejects.
+    # The checkpoints of the quantised rows hold their Keras weights as NumPy arrays,
+    # which torch.load refuses under weights_only=True, its default since torch 2.6.
     trainer.test(
         model=algorithm, datamodule=datamodule, ckpt_path=ckpt_path, weights_only=False
     )

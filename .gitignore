@@ -1,14 +1,6 @@
-# Ignore MAC stuff.
+# macOS and Windows file metadata
 .DS_Store
 Thumbs.db
-
-# Ignore claude instructions
-CLAUDE.md
-
-# Ignore sublime text editor configuration.
-.sublime/
-sftp-config.json
-remote-sync-config.json
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -123,7 +115,6 @@ configs/local/default.yaml
 # Ignore the symbolic links scripts/symbolink.sh creates
 /data
 /logs
-/outputs
 /results
 
 # Untrack SLURM outputs:

@@ -1,7 +1,7 @@
 [project]
 name = "jet-tagging-gdl"
 version = "0.1.0"
-description = "Data augmentation against a symmetry-consistency loss for jet tagging on the hls4ml jet data set."
+description = "Jet taggers that learn a symmetry from data augmentation or a symmetry-consistency loss, or embed it in their architecture, and their cost on an FPGA."
 authors = [
     {name = "Patrick Odagiu", email = "patrickodagiu@gmail.com"},
 ]
@@ -9,14 +9,11 @@ license = {text = "MIT"}
 readme = "README.md"
 
 requires-python = ">=3.11,<3.13"
-# sqlalchemy, pandas, mlflow and pyyaml are imported by no module under src/ or scripts/
-# and so are easy to prune by mistake: sqlalchemy holds optuna 2.10's storage layer below
-# the 2.x that breaks it, pandas backs optuna's trials_dataframe(), mlflow is the backend
-# of MLFlowLogger, and pyyaml comes with omegaconf. pyarrow is what the record's own loader
-# reads its parquet shards with, and src/data/hls4ml_jet_level_datamodule.py reads them
-# with it too.
-# optuna comes with the sweeper too, but scripts/experiments/make_train_catalogues.py
-# imports it directly, so it is declared.
+# sqlalchemy, mlflow and pyyaml are imported by no module under src/ or scripts/, and so
+# are easy to prune by mistake: sqlalchemy is held below the 2.x that breaks optuna
+# 2.10's storage, mlflow is the backend of MLFlowLogger, and pyyaml comes with
+# omegaconf. optuna comes with the sweeper but is declared, since two scripts under
+# scripts/experiments/ import it.
 dependencies = [
     "torch (==2.9.1+cu126)",
     "lightning (>=2.6,<3)",
@@ -38,9 +35,8 @@ dependencies = [
     "mplhep (>=0.4)",
     "mlflow (>=3.2,<4)",
     "huggingface-hub (>=1.0)",
-    # The 2019 top-tagging record (Zenodo 2603256) is three pandas HDFStore tables, which
-    # pandas reads through PyTables; src/data/top_tagging_datamodule.py converts them
-    # once.
+    # PyTables, through which pandas reads the three HDFStore tables of the top-tagging
+    # record (Zenodo 2603256).
     "tables (>=3.9,<4)",
     # Lion, the optimiser of the published L-GATr-slim and LLoCa recipes, which the
     # top-tagging experiments of those rows follow.
@@ -59,8 +55,8 @@ dev = [
     "pytest (>=8,<10)",
     "pre-commit (>=3.7,<5)",
 ]
-# The quantisation-aware vn_hgq and jedi_linear_hgq: HGQ2 on Keras/JAX and alkaid; not in
-# the NGT image.
+# Optional (poetry install --with hgq): HGQ2 on Keras/JAX and alkaid, for the
+# quantisation-aware vn_hgq and jedi_linear_hgq.
 hgq = [
     "keras (>=3.15,<3.16)",
     "hgq2 (==0.2.0)",

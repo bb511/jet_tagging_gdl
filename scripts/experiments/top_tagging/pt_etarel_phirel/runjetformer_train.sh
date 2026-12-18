@@ -6,7 +6,7 @@
 # by scripts/experiments/make_train_catalogues.py; regenerate rather than edit by hand.
 # Each block carries the best of the first 100 completed trials, by trial
 # number, of its own study under logs/optuna/top_tagging/;
-# a block whose study is missing carries none and says so (transferred ablation).
+# a block without a study carries its experiment config's hyperparameters and says so.
 #
 # Every command is commented out: copy one to run it by hand, or feed the whole
 # file to scripts/experiments/submit_train.sh, which runs them under nohup.

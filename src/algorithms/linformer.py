@@ -11,10 +11,9 @@ We change that code in four places:
 * BatchNorm is a switch
 
 The network is not permutation-invariant. The projections of the keys and values over
-the slot axis have one weight per slot, which is one per p_T rank.
-We sort the data by pT, since we can do this easily in the trigger.
+the slot axis have one weight per slot, which is one per p_T rank because the data are
+sorted by p_T. The network sorts nothing itself: it reads the slots in the stored order.
 The parameter count grows with N by 2Nk.
-The slots are read in the record's order; there's no sort in the record.
 """
 
 import torch
@@ -70,7 +69,7 @@ class LinformerAttention(nn.Module):
 def _token_dense(in_dim: int, out_dim: int, batchnorm: bool) -> nn.Sequential:
     """Return Linear, BatchNorm if asked, then ReLU."""
     # The BatchNorm statistics include the padded slots, as in the reference, which has
-    # no mask, and in JetFormer's batch option.
+    # no mask.
     norm = SeqNorm(out_dim, "batch") if batchnorm else nn.Identity()
     return nn.Sequential(nn.Linear(in_dim, out_dim), norm, nn.ReLU())
 
@@ -116,7 +115,7 @@ class LinformerNet(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return the class logits."""
         # A padded slot is an all-zero row but does not embed to zero, since the first
-        # bias survives the dense layer. The mask is keeping it out of the pool.
+        # bias survives the dense layer, so the mask keeps it out of the pool.
         real = x.abs().sum(dim=-1, keepdim=True) > 0
         h = self.embed(x)
         h = h + self.attention(h, real)

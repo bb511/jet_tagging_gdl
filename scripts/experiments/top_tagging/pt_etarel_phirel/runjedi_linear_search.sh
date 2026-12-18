@@ -4,11 +4,11 @@
 # ========================================================================
 # JEDI-linear on [pt, etarel, phirel] of the leading 100 constituents
 # of the top-tagging reference set (Zenodo 2603256). One block per regime,
-# each one study of 100 trials of 50 epochs. Before any driver starts, the
-# campaign enqueues as the first trial of each study the optimum of the
-# row's hls4ml N = 150 study of the same regime on the same features. The
-# objective is the main run's clean val/acc_best; the invariance metrics
-# are never tuned on.
+# each one study of 100 trials of 50 epochs. Before any driver starts,
+# scripts/experiments/enqueue_hls4ml_optima.py enqueues as the first trial
+# of each study the optimum of the row's hls4ml N = 150 study of the same
+# regime on the same features. The objective is the main run's clean
+# val/acc_best; the invariance metrics are never tuned on.
 #
 # No block sets data.features: the experiment config sets
 # [pt, etarel, phirel]. Trials run at data.n_folds=1 with

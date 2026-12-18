@@ -1,9 +1,9 @@
-"""Effective bit operations (eBOPs) of one forward pass, every operand at b bits.
+"""Effective bit operations (EBOPs) of one forward pass, every operand at b bits.
 
 The price is HGQ's (Sun et al., arXiv:2405.00645v3, eq. 11) at uniform precision: b² per
 scalar multiplication and b per explicit add, subtract, compare or mux, with the
 accumulation inside a matrix product free. Ops with no form in those primitives are left
-out of the eBOPs and counted by element in ``BitOps.unpriced``: softmax, exp, log, sqrt,
+out of the EBOPs and counted by element in ``BitOps.unpriced``: softmax, exp, log, sqrt,
 the reciprocal, division by a computed tensor, the smooth activations, sorts, linalg,
 and the normalisations (batch norm folds into its neighbouring layer at inference; layer
 norm needs a square root and a division by a computed tensor). Ops on integer or boolean
@@ -83,7 +83,7 @@ _ATTENTION_KERNELS = ("_scaled_dot_product_flash_attention_for_cpu",)
 
 
 class BitOps(NamedTuple):
-    """The eBOPs of one pass, its unpriced elements and the float ops no table names."""
+    """The EBOPs of one pass, its unpriced elements and the float ops no table names."""
 
     ebops: float
     unpriced: float
@@ -251,7 +251,7 @@ class _BitOpsMode(TorchDispatchMode):
 
 
 def count_ebops(model: torch.nn.Module, example: torch.Tensor) -> BitOps:
-    """The eBOPs of one eval-mode forward pass of *model* over the whole of *example*.
+    """The EBOPs of one eval-mode forward pass of *model* over the whole of *example*.
 
     The train/eval mode and the buffers are restored afterwards; a failed pass gives NaN
     and a warning.
@@ -260,7 +260,7 @@ def count_ebops(model: torch.nn.Module, example: torch.Tensor) -> BitOps:
         try:
             return _counted_forward(model, example)
         except Exception as exc:  # pragma: no cover - diagnostic path
-            log.warning(f"eBOP counting failed for {type(model).__name__}: {exc}")
+            log.warning(f"EBOP counting failed for {type(model).__name__}: {exc}")
             return BitOps(math.nan, math.nan, frozenset())
 
 
@@ -271,7 +271,7 @@ def _counted_forward(model: torch.nn.Module, example: torch.Tensor) -> BitOps:
         model(example)
     if mode.unclassified:
         log.warning(
-            f"The eBOPs of {type(model).__name__} leave out the ops "
+            f"The EBOPs of {type(model).__name__} leave out the ops "
             f"{sorted(mode.unclassified)}, which no table of bitops.py names."
         )
     return BitOps(mode.ebops, mode.unpriced, frozenset(mode.unclassified))
@@ -280,7 +280,7 @@ def _counted_forward(model: torch.nn.Module, example: torch.Tensor) -> BitOps:
 def count_ebops_per_jet(
     model: torch.nn.Module, nconstituents: int, nbr_feats: int
 ) -> BitOps:
-    """The eBOPs and the unpriced elements of one fully occupied jet.
+    """The EBOPs and the unpriced elements of one fully occupied jet.
 
     The example comes from a private generator, so the global RNG stream of the run that
     constructs the model is untouched.
